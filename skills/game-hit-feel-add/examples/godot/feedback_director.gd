@@ -1,0 +1,71 @@
+extends Node
+## Autoload "Feedback" —— 反馈导演。
+## 战斗层只调用：Feedback.hit(Feedback.Tier.HEAVY, { "target": enemy, "point": pos, "dir": dir, "is_primary": true })
+## 其余通道（闪白 / 顿帧 / 击退 / 震屏 / 粒子 / 音效 / UI 信号）都在这里按档位分配，上限和开关也集中在这里。
+## 依赖：Autoload "HitStop"（hit_stop.gd）；相机挂 shake_camera.gd 并加入 "shake_camera" 组；
+##       敌人挂 hit_flash.gd（可选）并实现 apply_knockback(impulse: Vector2)（可选）。
+
+enum Tier { SMALL, MEDIUM, HEAVY, FINISHER }
+
+# 起步值，试玩后再调（见 references/tiers-and-channels.md）
+const RECIPE := {
+	Tier.SMALL:    { "stop": 0.0,  "trauma": 0.15, "flash": 0, "knock": 0.0,   "sparks": 4 },
+	Tier.MEDIUM:   { "stop": 0.05, "trauma": 0.35, "flash": 2, "knock": 120.0, "sparks": 10 },
+	Tier.HEAVY:    { "stop": 0.10, "trauma": 0.70, "flash": 2, "knock": 260.0, "sparks": 24 },
+	Tier.FINISHER: { "stop": 0.15, "trauma": 0.95, "flash": 3, "knock": 420.0, "sparks": 40 },
+}
+
+@export var shake_strength := 1.0       # 设置菜单里的「震屏强度」0..1
+@export var reduce_flash := false       # 设置菜单里的「减少闪光」
+@export var spark_scene: PackedScene    # 可选：一次性命中粒子（GPUParticles2D one_shot）
+@export var sfx := {}                   # 可选：Tier -> AudioStream（建议用 AudioStreamRandomizer 叠低频+高频层）
+
+signal hit_feedback(tier: int, info: Dictionary)   # UI 飘字、手柄震动等订阅这个信号
+
+func hit(tier: int, info: Dictionary) -> void:
+	var r: Dictionary = RECIPE[tier]
+	var target = info.get("target")
+	var point: Vector2 = info.get("point", Vector2.ZERO)
+
+	# 视觉：闪白
+	if r["flash"] > 0 and target != null and target.has_method("hit_flash"):
+		target.set("reduce_flash", reduce_flash)
+		target.hit_flash(r["flash"])
+
+	# 时间 + 物理：顿帧结束后才击退；AOE 只让主目标触发顿帧
+	if r["stop"] > 0.0 and info.get("is_primary", true):
+		_freeze_then_knock(r, info)
+	else:
+		_knock(r, info)
+
+	# 镜头：trauma 叠加，强度由玩家设置缩放
+	for cam in get_tree().get_nodes_in_group("shake_camera"):
+		cam.strength = shake_strength
+		cam.add_trauma(r["trauma"])
+
+	# 粒子
+	if spark_scene != null and r["sparks"] > 0:
+		var p := spark_scene.instantiate() as Node2D
+		if p != null:
+			p.global_position = point
+			get_tree().current_scene.add_child(p)
+
+	# 音频
+	if sfx.has(tier):
+		var a := AudioStreamPlayer2D.new()
+		a.stream = sfx[tier]
+		a.global_position = point
+		get_tree().current_scene.add_child(a)
+		a.play()
+		a.finished.connect(a.queue_free)
+
+	hit_feedback.emit(tier, info)
+
+func _freeze_then_knock(r: Dictionary, info: Dictionary) -> void:
+	await HitStop.freeze(r["stop"])
+	_knock(r, info)
+
+func _knock(r: Dictionary, info: Dictionary) -> void:
+	var target = info.get("target")
+	if r["knock"] > 0.0 and target != null and target.has_method("apply_knockback"):
+		target.apply_knockback(info.get("dir", Vector2.RIGHT) * r["knock"])

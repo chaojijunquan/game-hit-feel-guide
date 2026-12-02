@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>HitFeel diagrams</title>
+<style>
+  :root { color-scheme: light; }
+  body { margin: 0; font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; }
+  .theme-light { --bg: #ffffff; --panel: #f4f5f9; --panel2: #eceef5; --line: #dfe2eb; --text: #1a1c2c; --muted: #5d6680; --faint: #9aa1b5;
+    --time: #6d4bd8; --vision: #1786c4; --camera: #2f9e5b; --physics: #c48700; --audio: #d1543a; --input: #c4621a; --ui: #2f63d1; --danger: #d33b4f; --good: #2f9e5b; }
+  .theme-dark { --bg: #12131f; --panel: #1a1c2c; --panel2: #232638; --line: #2c3048; --text: #f4f4f4; --muted: #a4b3c6; --faint: #66708a;
+    --time: #b6a3ff; --vision: #73eff7; --camera: #a7f070; --physics: #ffcd75; --audio: #ef7d57; --input: #f4a261; --ui: #41a6f6; --danger: #ff6b7a; --good: #a7f070; }
+  .fig { width: 1000px; padding: 34px 40px 26px; background: var(--bg); color: var(--text); box-sizing: border-box; }
+  .fh { display: flex; gap: 16px; align-items: flex-start; margin-bottom: 22px; }
+  .num { font-weight: 900; font-size: 15px; color: var(--bg); background: var(--text); border-radius: 6px; padding: 3px 9px; margin-top: 4px; }
+  h1 { margin: 0; font-size: 27px; font-weight: 900; letter-spacing: 0.3px; }
+  .sub { margin: 6px 0 0; font-size: 15px; color: var(--muted); }
+  .foot { margin-top: 18px; font-size: 12px; color: var(--faint); }
+  svg { display: block; overflow: visible; }
+  svg text { font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+  canvas.px { image-rendering: pixelated; display: block; border-radius: 6px; }
+  .strip { display: grid; gap: 10px; }
+  .cap { font-size: 13px; font-weight: 700; color: var(--muted); margin-top: 6px; text-align: center; }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script src="../demo/engine/hitfeel.js"></script>
+<script>
+(function () {
+  const q = new URLSearchParams(location.search);
+  const figId = q.get('fig') || 'fig01';
+  const theme = q.get('theme') || 'light';
+  const root = document.getElementById('root');
+  root.className = 'theme-' + theme;
+  const css = (n) => getComputedStyle(root).getPropertyValue('--' + n).trim();
+  const C = new Proxy({}, { get: (_, k) => css(k) });
+
+  // ---------- tiny SVG helpers
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const T = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${o.size || 14}" font-weight="${o.weight || 500}" fill="${o.fill || C.text}" text-anchor="${o.anchor || 'start'}" ${o.extra || ''}>${esc(s)}</text>`;
+  const R = (x, y, w, h, o = {}) => `<rect x="${x}" y="${y}" width="${Math.max(0, w)}" height="${Math.max(0, h)}" rx="${o.rx ?? 6}" fill="${o.fill || 'none'}" stroke="${o.stroke || 'none'}" stroke-width="${o.sw || 1.5}" ${o.dash ? `stroke-dasharray="${o.dash}"` : ''} opacity="${o.op ?? 1}"/>`;
+  const L = (x1, y1, x2, y2, o = {}) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${o.stroke || C.line}" stroke-width="${o.sw || 1.5}" ${o.dash ? `stroke-dasharray="${o.dash}"` : ''} stroke-linecap="round" opacity="${o.op ?? 1}"/>`;
+  const P = (d, o = {}) => `<path d="${d}" fill="${o.fill || 'none'}" stroke="${o.stroke || 'none'}" stroke-width="${o.sw || 2}" stroke-linejoin="round" stroke-linecap="round" opacity="${o.op ?? 1}" ${o.dash ? `stroke-dasharray="${o.dash}"` : ''} ${o.marker ? `marker-end="url(#arrow-${o.marker})"` : ''}/>`;
+  const Ci = (x, y, r, o = {}) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${o.fill || 'none'}" stroke="${o.stroke || 'none'}" stroke-width="${o.sw || 2}"/>`;
+  const svg = (w, h, body, markers = []) => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><defs>${markers.map((m) => `<marker id="arrow-${m.id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="${m.color}"/></marker>`).join('')}</defs>${body}</svg>`;
+  const poly = (pts) => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+
+  function frame(num, title, sub, bodyHtml, foot) {
+    root.innerHTML = `<div class="fig" id="fig"><div class="fh"><div class="num">${num}</div><div><h1>${title}</h1>${sub ? `<p class="sub">${sub}</p>` : ''}</div></div>${bodyHtml}${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
+  }
+  function axes(x0, y0, w, h, xr, yr, o = {}) {
+    const X = (v) => x0 + ((v - xr[0]) / (xr[1] - xr[0])) * w;
+    const Y = (v) => y0 + h - ((v - yr[0]) / (yr[1] - yr[0])) * h;
+    let g = '';
+    for (const t of o.yt || []) g += L(x0, Y(t), x0 + w, Y(t), { stroke: C.line, sw: 1 }) + T(x0 - 8, Y(t) + 4, o.yf ? o.yf(t) : t, { size: 12, fill: C.faint, anchor: 'end' });
+    for (const t of o.xt || []) g += T(X(t), y0 + h + 20, o.xf ? o.xf(t) : t, { size: 12, fill: C.faint, anchor: 'middle' });
+    g += L(x0, y0 + h, x0 + w, y0 + h, { stroke: C.faint, sw: 1.2 });
+    if (o.xl) g += T(x0 + w / 2, y0 + h + 42, o.xl, { size: 13, fill: C.muted, anchor: 'middle' });
+    if (o.yl) g += T(x0 - 48, y0 + h / 2, o.yl, { size: 13, fill: C.muted, anchor: 'middle', extra: `transform="rotate(-90 ${x0 - 48} ${y0 + h / 2})"` });
+    return { X, Y, g };
+  }
+  // ---------- pixel helpers (engine frames)
+  function pxCanvas(fb, sx, sy, w, h, scale) {
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h; c.className = 'px';
+    c.style.width = w * scale + 'px'; c.style.height = h * scale + 'px';
+    const tmp = document.createElement('canvas'); tmp.width = fb.w; tmp.height = fb.h;
+    tmp.getContext('2d').putImageData(fb.img, 0, 0);
+    c.getContext('2d').drawImage(tmp, sx, sy, w, h, 0, 0, w, h);
+    return c;
+  }
+  function pxImg(fb, sx, sy, w, h, scale, style = '') {
+    const c = pxCanvas(fb, sx, sy, w, h, 1);
+    return `<img src="${c.toDataURL()}" style="display:block;width:${w * scale}px;height:${h * scale}px;image-rendering:pixelated;border-radius:6px;${style}">`;
+  }
+
+  const FIGS = {
+    fig01() {
+      const items = [
+        ['视觉', '受击闪白 1–2f', '命中火花 · 刀光残影 · 碎块', C.vision],
+        ['时间', '顿帧 2 / 6 / 10f', '分级 · 有上限 · 顿后击退', C.time],
+        ['镜头', 'shake = trauma²', '平滑噪声 · 只动相机', C.camera],
+        ['物理', '顺向击退', '受击硬直 · 浮空 · 撞墙', C.physics],
+        ['音频', '2–3 层命中音', '低频肉感 + 高频脆响 · 压 BGM', C.audio],
+        ['输入', '缓冲 100–150ms', '顿帧不冻输入 · 不吞键', C.input],
+        ['UI', '池化飘字', '边缘方向提示 · 不糊屏', C.ui],
+      ];
+      const W = 920, cw = 212, ch = 128, gap = 24;
+      let body = '';
+      body += R(W / 2 - 150, 0, 300, 56, { fill: C.text, rx: 28 });
+      body += T(W / 2, 35, '一次命中 = 7 个通道同时响应', { size: 18, weight: 900, fill: C.bg, anchor: 'middle' });
+      body += L(W / 2, 56, W / 2, 76, { stroke: C.faint, sw: 1.6 }) + L(106, 76, W - 106, 76, { stroke: C.faint, sw: 1.6 });
+      const rows = [items.slice(0, 4), items.slice(4)];
+      rows.forEach((row, r) => {
+        const total = row.length * cw + (row.length - 1) * gap;
+        const x0 = (W - total) / 2, y = 100 + r * (ch + 28);
+        row.forEach(([name, big, small, col], i) => {
+          const x = x0 + i * (cw + gap);
+          body += R(x, y, cw, ch, { fill: C.panel, rx: 12 });
+          body += R(x, y, 6, ch, { fill: col, rx: 3 });
+          body += T(x + 22, y + 32, name, { size: 15, weight: 800, fill: col });
+          body += T(x + 22, y + 70, big, { size: 21, weight: 900 });
+          body += T(x + 22, y + 102, small, { size: 12.5, fill: C.muted });
+        });
+      });
+      frame('01', '打击感 = 七个通道一起说「打中了」', '每个通道都要短、分级、有上限；堆得多不等于好', svg(W, 400, body), '起步值整合自 @noahduck283 原帖与 GDC / GameRes 公开资料，落地后以试玩为准');
+    },
+    fig02() {
+      const rows = [
+        ['挥空', [[3, '起手', 'faint'], [2, '判定', 'audio'], [4, '收招', 'faint']]],
+        ['轻击', [[3, '起手', 'faint'], [1, '命中', 'audio'], [2, '顿 2f', 'time'], [1, '', 'audio'], [5, '收招', 'faint']]],
+        ['重击', [[6, '蓄力', 'faint'], [1, '命中', 'audio'], [6, '顿 6f · 100ms', 'time'], [3, '击退', 'physics'], [7, '收招', 'faint']]],
+        ['终结技', [[9, '蓄力', 'faint'], [1, '命中', 'audio'], [10, '顿 10f · 167ms', 'time'], [8, '慢放 + 击退', 'physics'], [6, '收招', 'faint']]],
+      ];
+      const x0 = 110, fw = 24, rh = 50, W = 920;
+      let body = '';
+      rows.forEach(([name, segs], r) => {
+        const y = r * (rh + 22);
+        body += T(x0 - 18, y + 31, name, { size: 16, weight: 800, anchor: 'end' });
+        let f = 0;
+        segs.forEach(([n, lab, col]) => {
+          const x = x0 + f * fw;
+          const fill = col === 'faint' ? C.panel2 : C[col];
+          body += R(x + 1.5, y, n * fw - 3, rh, { fill, rx: 6 });
+          if (lab) body += T(x + (n * fw) / 2, y + 31, lab, { size: n === 1 ? 11 : 13.5, weight: 800, fill: col === 'faint' ? C.muted : C.bg, anchor: 'middle' });
+          f += n;
+        });
+      });
+      const yA = rows.length * (rh + 22) + 4;
+      for (let f = 0; f <= 34; f += 2) {
+        body += L(x0 + f * fw, yA, x0 + f * fw, yA + 6, { stroke: C.faint, sw: 1 });
+        if (f % 6 === 0) body += T(x0 + f * fw, yA + 24, f + 'f', { size: 12, fill: C.faint, anchor: 'middle' });
+      }
+      body += L(x0, yA, x0 + 34 * fw, yA, { stroke: C.faint, sw: 1.2 });
+      body += T(x0 + 17 * fw, yA + 48, '60fps：1 帧 ≈ 16.7ms　·　紫色 = 双方定格，结束后才击退', { size: 13, fill: C.muted, anchor: 'middle' });
+      frame('02', '顿帧时间轴：越重，停得越久', '轻 2f · 重 6f · 终结 8–10f（帖子起步值）；挥空不停', svg(W, yA + 60, body), '数值来源：@noahduck283；「击退发生在顿帧之后」见 sharik.fr 对 Hollow Knight 的分析');
+    },
+    fig03() {
+      const W = 920;
+      let body = '';
+      // left: trauma over time
+      const A = axes(60, 20, 380, 230, [0, 3], [0, 1], { yt: [0, 0.5, 1], xt: [0, 1, 2, 3], xf: (t) => t + 's', xl: '时间', yl: '强度' });
+      body += A.g;
+      const hits = { 0.3: 0.4, 1.1: 0.35, 1.25: 0.35, 2.0: 0.9 };
+      let tr = 0; const ptsT = [], ptsS = [];
+      for (let i = 0; i <= 600; i++) {
+        const t = (i / 600) * 3;
+        for (const h in hits) if (Math.abs(t - h) < 0.0026) tr = Math.min(1, tr + hits[h]);
+        ptsT.push([A.X(t), A.Y(tr)]); ptsS.push([A.X(t), A.Y(tr * tr)]);
+        tr = Math.max(0, tr - 1.25 * (3 / 600));
+      }
+      body += P(poly(ptsS) + ` L${A.X(3)},${A.Y(0)} L${A.X(0)},${A.Y(0)} Z`, { fill: C.camera, op: 0.22 });
+      body += P(poly(ptsS), { stroke: C.camera, sw: 2.6 });
+      body += P(poly(ptsT), { stroke: C.audio, sw: 2 });
+      body += T(A.X(0.32), A.Y(0.47), '+0.4', { size: 12, weight: 700, fill: C.audio });
+      body += T(A.X(1.2), A.Y(0.78), '连击叠加', { size: 12, weight: 700, fill: C.audio });
+      body += T(A.X(2.03), A.Y(0.97), '终结 +0.9', { size: 12, weight: 700, fill: C.audio });
+      body += R(72, 22, 12, 4, { fill: C.audio, rx: 2 }) + T(90, 28, 'trauma', { size: 12, fill: C.muted });
+      body += R(72, 42, 12, 4, { fill: C.camera, rx: 2 }) + T(90, 48, 'shake = trauma²', { size: 12, fill: C.muted });
+      // right: mapping
+      const B = axes(540, 20, 340, 230, [0, 1], [0, 1], { yt: [0, 0.5, 1], xt: [0, 0.3, 0.6, 0.9], xl: 'trauma', yl: '实际震幅' });
+      body += B.g;
+      const curve = (f) => poly(Array.from({ length: 101 }, (_, i) => [B.X(i / 100), B.Y(f(i / 100))]));
+      body += P(curve((x) => x), { stroke: C.faint, sw: 1.5, dash: '5 5' });
+      body += P(curve((x) => x * x), { stroke: C.camera, sw: 2.8 });
+      body += P(curve((x) => x * x * x), { stroke: C.time, sw: 2 });
+      [0.3, 0.6, 0.9].forEach((v) => { body += Ci(B.X(v), B.Y(v * v), 5, { fill: C.camera }) + T(B.X(v) - 8, B.Y(v * v) - 12, Math.round(v * v * 100) + '%', { size: 13, weight: 800, anchor: 'end', fill: C.camera }); });
+      body += T(B.X(0.62), B.Y(0.72), '线性', { size: 12, fill: C.faint });
+      body += T(B.X(0.97), B.Y(0.62), 'trauma³', { size: 12, fill: C.time, anchor: 'end' });
+      frame('03', 'trauma 震屏：小磕碰几乎不晃，重击才猛', '命中往 trauma 里加数，trauma 线性衰减；真正的偏移 = trauma² × 平滑噪声', svg(W, 300, body), 'Squirrel Eiserloh《Juicing Your Cameras With Math》GDC 2016；动态对比见 gif02');
+    },
+    fig04() {
+      const HF = window.HitFeel;
+      const off = new HF.Arena({ width: 200, height: 92, seed: 5, fx: HF.FX_OFF, hud: false });
+      const on = new HF.Arena({ width: 200, height: 92, seed: 5, hud: false });
+      const phases = [];
+      const snapsOn = [], snapsOff = [];
+      const want = [];
+      for (let i = 0; i < 90; i++) {
+        if (i === 10) { off.press('heavy'); on.press('heavy'); }
+        off.update(); on.update();
+        phases.push(on.phase());
+      }
+      const first = (p) => phases.indexOf(p);
+      const hit = first('hitstop');
+      const kb = first('knockback');
+      want.push(['蓄力', first('windup') + 6], ['命中', hit], ['顿帧中', hit + 3], ['击退 + 震屏', kb + 3], ['收尾', kb + 18]);
+      // replay deterministically and snapshot
+      const off2 = new HF.Arena({ width: 200, height: 92, seed: 5, fx: HF.FX_OFF, hud: false });
+      const on2 = new HF.Arena({ width: 200, height: 92, seed: 5, hud: false });
+      const at = new Map(want.map(([lab, f]) => [f, lab]));
+      for (let i = 0; i < 90; i++) {
+        if (i === 10) { off2.press('heavy'); on2.press('heavy'); }
+        off2.update(); on2.update();
+        if (at.has(i)) {
+          off2.render(); on2.render();
+          const crop = (a) => Math.max(0, Math.min(200 - 108, Math.round((a.knightX() + a.enemy.x) / 2 - 54)));
+          snapsOff.push([at.get(i), pxCanvas(off2.fb, crop(off2), 8, 108, 84, 1.5)]);
+          snapsOn.push([at.get(i), pxCanvas(on2.fb, crop(on2), 8, 108, 84, 1.5)]);
+        }
+      }
+      const row = (label, col, snaps) => `<div style="display:flex;align-items:center;gap:12px;margin-bottom:12px"><div style="width:58px;font-weight:900;font-size:15px;color:${col}">${label}</div><div class="strip" style="grid-template-columns:repeat(5,162px)" data-row="${label}"></div></div>`;
+      frame('04', '同一刀重击，逐帧对比', '上排只有血条在动；下排闪白 → 定格 → 击退 → 碎块收尾，一眼就知道「打中了、很重」',
+        row('无反馈', C.danger) + row('全开', C.good), '画面由仓库内像素引擎 demo/engine/hitfeel.js 实时渲染；完整动画见 gif01');
+      const rows = root.querySelectorAll('.strip');
+      [[rows[0], snapsOff], [rows[1], snapsOn]].forEach(([el, snaps], r) => snaps.forEach(([lab, cv]) => { const d = document.createElement('div'); d.appendChild(cv); if (r === 1) { const c = document.createElement('div'); c.className = 'cap'; c.textContent = lab; d.appendChild(c); } el.appendChild(d); }));
+    },
+    fig05() {
+      const data = [['Dead Cells 暴击', 1, 1], ['Hollow Knight 骨钉（推测）', 6.6, 1], ['帖子：轻击', 2, 2], ['帖子：重击', 6, 2], ['帖子：终结技', 10, 2], ['街霸 6 · 轻', 9, 0], ['街霸 6 · 中', 11, 0], ['街霸 6 · 重', 13, 0], ['大乱斗 SP · 上限', 30, 0]];
+      const W = 920, x0 = 250, bw = 600, rh = 34;
+      const X = (f) => x0 + (f / 32) * bw;
+      let body = '';
+      const cols = [C.vision, C.physics, C.time];
+      for (const t of [0, 5, 10, 15, 20, 25, 30]) body += L(X(t), 0, X(t), data.length * rh, { stroke: C.line, sw: 1 }) + T(X(t), data.length * rh + 20, t + 'f', { size: 12, fill: C.faint, anchor: 'middle' });
+      data.forEach(([name, f, k], i) => {
+        const y = i * rh;
+        body += T(x0 - 14, y + 22, name, { size: 14, weight: 600, anchor: 'end', fill: k === 2 ? C.time : C.text });
+        body += R(x0, y + 6, X(f) - x0, rh - 12, { fill: cols[k], rx: 4 });
+        body += T(X(f) + 8, y + 22, `${f}f · ${Math.round((f / 60) * 1000)}ms`, { size: 12.5, weight: 700, fill: C.muted });
+      });
+      const ly = data.length * rh + 44;
+      [['实测帧数据', 0], ['反编译 / 演讲转述', 1], ['本指南起步值', 2]].forEach(([lab, k], i) => { body += R(x0 + i * 170, ly, 14, 14, { fill: cols[k], rx: 3 }) + T(x0 + i * 170 + 22, ly + 12, lab, { size: 13, fill: C.muted }); });
+      frame('05', '顿帧没有标准答案：品类差很多', '格斗游戏要靠顿帧给取消窗口，动作/肉鸽常见 1–6f，割草更短', svg(W, ly + 24, body), '来源：FeelFrames 汇总（部分为社区反编译）、Dead Cells GDC 2019 幻灯片转述、@noahduck283');
+    },
+    fig06() {
+      const W = 920; let body = '';
+      const N = 420, wave = (fn) => Array.from({ length: N }, (_, i) => fn(i / N * 0.45));
+      let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+      const low = wave((t) => Math.sin(2 * Math.PI * (80 * Math.exp(-t * 4) + 40) * t) * Math.exp(-t * 14));
+      const high = wave((t) => rnd() * Math.exp(-t * 70) * 0.9);
+      const mix = low.map((v, i) => 0.7 * v + 0.6 * high[i]);
+      const strips = [['低频「肉感」40–80Hz，衰减慢', low, C.audio], ['高频「脆响」< 80ms 瞬态', high, C.vision], ['叠加 = 一记有重量又清脆的命中', mix, C.text]];
+      strips.forEach(([lab, arr, col], k) => {
+        const y = k * 74, x0 = 250, w = 640, mid = y + 30;
+        body += T(x0 - 16, mid + 5, lab, { size: 13.5, weight: 700, anchor: 'end', fill: k === 2 ? C.text : col });
+        body += R(x0, y, w, 60, { fill: C.panel, rx: 8 });
+        body += P(poly(arr.map((v, i) => [x0 + (i / N) * w, mid - v * 24])), { stroke: col, sw: 1.3 });
+      });
+      const y0 = 250, A = axes(250, y0, 640, 120, [-300, 700], [0, 1], { yt: [0.35, 1], yf: (v) => Math.round(v * 100) + '%', xt: [-200, 0, 200, 400, 600], xf: (v) => v + 'ms', xl: '相对命中时刻' });
+      body += A.g;
+      const duck = [[-300, 1], [-150, 1], [-100, 0.35], [140, 0.35], [450, 1], [700, 1]].map(([t, v]) => [A.X(t), A.Y(v)]);
+      body += P(poly(duck), { stroke: C.camera, sw: 3 });
+      body += L(A.X(0), y0, A.X(0), y0 + 120, { stroke: C.danger, sw: 1.6, dash: '4 4' });
+      body += T(A.X(0) + 8, y0 + 14, '命中', { size: 12, weight: 800, fill: C.danger });
+      body += T(234, y0 + 64, '重击时 BGM 音量', { size: 13.5, weight: 700, anchor: 'end', fill: C.camera });
+      body += T(A.X(-14), A.Y(0.35) + 22, '前半拍压低留白', { size: 12, fill: C.muted, anchor: 'end' });
+      frame('06', '命中音：分层叠出来，再给它留白', '低频负责「重」，高频负责「脆」；重击前半拍把 BGM 压到约 35% 再弹回', svg(W, y0 + 170, body), '分层与压 BGM 思路来自 @noahduck283 / GameRes；波形与 35% 为示意起步值');
+    },
+    fig07() {
+      const cols = ['顿帧', '震屏 trauma', '闪白', '粒子', '音效', '附加'];
+      const rows = [
+        ['小 · 轻击 / 拾取', C.vision, ['0–2f', '0.1–0.2', '可省', '0–4', '1 层 tick', '—']],
+        ['中 · 普通命中', C.camera, ['2–4f', '0.3–0.5', '1–2f', '6–12', '2 层', '击退 · 飘字']],
+        ['重 · 重击 / 暴击', C.physics, ['6–8f', '0.7–1.0', '2–3f', '20–40', '3 层 + 压 BGM', '浮空 · 撞墙']],
+        ['终结 · 处决 / 破防', C.audio, ['8–10f', '0.8–1.0', '2–3f', '分段爆发', '3 层 + 留白', '慢放 · 黑边']],
+      ];
+      const W = 920, lw = 200, cw = (W - lw) / cols.length, rh = 62;
+      let body = '';
+      cols.forEach((c, i) => { body += T(lw + i * cw + cw / 2, 22, c, { size: 13.5, weight: 800, fill: C.muted, anchor: 'middle' }); });
+      rows.forEach(([lab, col, vals], r) => {
+        const y = 40 + r * (rh + 10);
+        body += R(0, y, W, rh, { fill: C.panel, rx: 10 }) + R(0, y, 6, rh, { fill: col, rx: 3 });
+        body += T(22, y + 38, lab, { size: 15.5, weight: 900, fill: col });
+        vals.forEach((v, i) => { body += T(lw + i * cw + cw / 2, y + 38, v, { size: 15, weight: i === 0 ? 900 : 600, anchor: 'middle' }); });
+      });
+      frame('07', '分档配方：同一套通道，四种力度', '全局护栏：1 秒内累计顿帧 ≤ 300ms；AOE 只停主目标；任意 1 秒闪光 ≤ 3 次', svg(W, 40 + rows.length * (rh + 10), body), '【经验】起步值，整合帖子数值与社区区间；不同品类需按试玩重调');
+    },
+    fig08() {
+      const W = 920, fw = 26, x0 = 120;
+      let body = '';
+      const seg = (f0, n, y, col, lab, tc) => R(x0 + f0 * fw + 1.5, y, n * fw - 3, 44, { fill: col, rx: 7 }) + T(x0 + (f0 + n / 2) * fw, y + 28, lab, { size: 13.5, weight: 800, fill: tc || C.bg, anchor: 'middle' });
+      body += T(x0 - 16, 30, '角色', { size: 15, weight: 800, anchor: 'end' });
+      body += seg(0, 8, 8, C.panel2, '攻击 A', C.muted) + seg(8, 6, 8, C.time, '顿帧 6f') + seg(14, 7, 8, C.panel2, '收招', C.muted) + seg(21, 9, 8, C.good, '攻击 B 顺出');
+      body += T(x0 - 16, 110, '输入', { size: 15, weight: 800, anchor: 'end' });
+      body += R(x0, 86, 30 * fw, 44, { fill: 'none', stroke: C.line, rx: 7, dash: '5 5' });
+      body += R(x0 + 13 * fw, 92, 8 * fw, 32, { fill: C.input, op: 0.18, rx: 6 });
+      body += T(x0 + 15 * fw, 113, '缓冲窗口 8f ≈ 133ms', { size: 12.5, weight: 800, fill: C.input });
+      body += Ci(x0 + 14 * fw, 108, 9, { fill: C.input });
+      body += T(x0 + 14 * fw, 113, 'B', { size: 12, weight: 900, fill: C.bg, anchor: 'middle' });
+      body += P(`M${x0 + 14 * fw},97 C${x0 + 15 * fw},66 ${x0 + 19 * fw},64 ${x0 + 21.2 * fw},54`, { stroke: C.good, sw: 2.2, marker: 'g' });
+      body += T(x0 + 14 * fw, 160, '玩家在收招里提前按 B', { size: 13, fill: C.muted, anchor: 'middle' });
+      body += T(x0 + 25.5 * fw, 160, '第一个可操作帧自动打出', { size: 13, fill: C.muted, anchor: 'middle' });
+      body += R(0, 186, W, 46, { fill: C.panel, rx: 10 });
+      body += T(W / 2, 215, '顿帧只冻「战斗模拟」：输入队列 · UI · 相机衰减 · 音频淡出继续走真实时间', { size: 14, weight: 700, anchor: 'middle', fill: C.text });
+      frame('08', '输入缓冲：提前按的键不能丢', '顿帧和收招最容易吞键；记住意图，到点就发', svg(W, 236, body, [{ id: 'g', color: C.good }]), '回帖 @willing_ye：顿帧别把输入也冻住；动态对比见 gif05');
+    },
+    fig09() {
+      const W = 920; let body = '';
+      body += R(0, 110, 210, 120, { fill: C.panel, rx: 12 }) + T(105, 150, '战斗层', { size: 17, weight: 900, anchor: 'middle' }) + T(105, 178, '只判定、算伤害', { size: 13, fill: C.muted, anchor: 'middle' }) + T(105, 202, '发出 HitEvent', { size: 13, weight: 700, fill: C.vision, anchor: 'middle' });
+      body += P('M214,170 L296,170', { stroke: C.vision, sw: 2.4, marker: 'v' });
+      body += R(300, 70, 260, 200, { fill: C.text, rx: 14 });
+      body += T(430, 112, 'FeedbackDirector', { size: 18, weight: 900, fill: C.bg, anchor: 'middle' });
+      body += T(430, 138, 'trigger(tier, hit)', { size: 13.5, weight: 700, fill: C.bg, anchor: 'middle', extra: 'font-family="Consolas, monospace"' });
+      ['按力度分档', '顿帧 / 闪光预算', 'AOE 主目标去重', '减震 · 减闪开关'].forEach((s, i) => { body += T(430, 176 + i * 22, s, { size: 13, fill: C.bg, anchor: 'middle', extra: 'opacity="0.75"' }); });
+      const outs = [['时间', '顿帧 · 慢放', C.time], ['镜头', 'trauma 震屏', C.camera], ['视觉', '闪白 · 火花 · 碎块', C.vision], ['音频', '分层 · 压 BGM', C.audio], ['触觉', '手柄震动', C.input], ['UI', '飘字 · 连击数', C.ui]];
+      outs.forEach(([a, b, col], i) => {
+        const y = i * 57;
+        body += P(`M564,170 C620,170 640,${y + 24} 690,${y + 24}`, { stroke: col, sw: 1.8, marker: 'o' + i });
+        body += R(696, y, 224, 48, { fill: C.panel, rx: 10 }) + R(696, y, 5, 48, { fill: col, rx: 2 });
+        body += T(714, y + 30, a, { size: 14.5, weight: 900, fill: col }) + T(766, y + 30, b, { size: 13, fill: C.muted });
+      });
+      frame('09', '架构：战斗层只发事件，反馈导演统一出手', '武器、子弹、敌人脚本里不直接调相机和音效；所有上限和开关集中在一处', svg(W, 340, body, [{ id: 'v', color: C.vision }].concat(outs.map((o, i) => ({ id: 'o' + i, color: o[2] })))), '思路参考 PlumePHP《Phaser 战斗反馈系统》；三个引擎的参考实现见 code/');
+    },
+    fig10() {
+      const labs = ['E1 命中确认', 'E2 顿帧', 'E3 震屏', 'E4 击退', 'E5 音频', 'E6 输入', 'E7 力度分级', 'E8 克制'];
+      const sets = [[[4.5, 4.5, 4, 4, 4.5, 4.5, 4.5, 4.5], C.good, '分级 + 克制（≈4.5）'], [[4, 3.5, 3, 3, 3, 3, 2, 2.5], C.physics, '有反馈但不分级（≈3）'], [[1.5, 1, 1, 1.5, 1, 2.5, 1, 2], C.danger, '打空气（≈1.5）']];
+      const cx = 330, cy = 230, Rr = 170, W = 920;
+      let body = '';
+      const pt = (i, v) => { const a = -Math.PI / 2 + (i / 8) * Math.PI * 2; return [cx + Math.cos(a) * Rr * v / 5, cy + Math.sin(a) * Rr * v / 5]; };
+      for (let v = 1; v <= 5; v++) body += P(poly(labs.map((_, i) => pt(i, v))) + ' Z', { stroke: C.line, sw: 1 });
+      labs.forEach((lab, i) => { const [x, y] = pt(i, 5); body += L(cx, cy, x, y, { stroke: C.line, sw: 1 }); const [lx, ly] = pt(i, 6.1); body += T(lx, ly + 5, lab, { size: 13.5, weight: 700, anchor: Math.abs(lx - cx) < 10 ? 'middle' : lx > cx ? 'start' : 'end' }); });
+      sets.forEach(([vals, col]) => { body += P(poly(vals.map((v, i) => pt(i, v))) + ' Z', { fill: col, op: 0.14 }) + P(poly(vals.map((v, i) => pt(i, v))) + ' Z', { stroke: col, sw: 2.4 }); });
+      sets.forEach(([, col, lab], i) => { body += R(640, 150 + i * 40, 18, 18, { fill: col, rx: 4 }) + T(668, 164 + i * 40, lab, { size: 14, weight: 700 }); });
+      body += T(640, 300, '综合 = 0.5 × avg(E1..E5)', { size: 13, fill: C.muted }) + T(640, 322, '　　 + 0.3 × E7 + 0.2 × E8', { size: 13, fill: C.muted }) + T(640, 348, 'E6 单独记录；5 分留给真人试玩', { size: 13, fill: C.muted });
+      frame('10', 'E1–E8 评测：八项五分制', '配合 game-hit-feel-eval：60fps 带声录屏，逐帧取证再打分', svg(W, 460, body), '示例数据为虚构；合成公式为拟定值，需与真人打分校准');
+    },
+    fig11() {
+      const W = 920; let body = '';
+      const names = ['Do', 'Re', 'Mi', 'Fa', 'Sol'], hz = [262, 294, 330, 349, 392];
+      const ev = [[0, 0], [0.22, 1], [0.44, 2], [0.66, 3], [0.88, 4], [1.9, 0], [2.12, 1]];
+      const A = axes(100, 10, 780, 220, [-0.15, 2.4], [-0.5, 4.6], { xt: [0, 0.5, 1, 1.5, 2], xf: (t) => t + 's', xl: '拾取时刻' });
+      body += A.g;
+      names.forEach((n, i) => { body += T(80, A.Y(i) + 5, `${n} ${hz[i]}Hz`, { size: 12.5, weight: 700, anchor: 'end', fill: C.muted }); });
+      body += R(A.X(0.88), 10, A.X(1.9) - A.X(0.88), 220, { fill: C.danger, op: 0.08, rx: 0 });
+      body += T((A.X(0.88) + A.X(1.9)) / 2, 40, '断连 > 0.6s → 复位', { size: 14, weight: 800, fill: C.danger, anchor: 'middle' });
+      const cols = [C.ui, C.vision, C.camera, C.physics, C.audio];
+      ev.forEach(([t, k]) => { body += R(A.X(t) - 16, A.Y(k) - 4, 32, A.Y(-0.5) - A.Y(k) + 4, { fill: cols[k], rx: 5, op: 0.9 }); });
+      frame('11', '上瘾循环：连续拾取，音高一级级往上爬', '连吃金币/经验或连杀时 Do → Sol 上行；停顿超过 0.6 秒就回到 Do', svg(W, 290, body), '0.6s 阈值与音阶来自 @noahduck283；频率为 C 大调十二平均律');
+    },
+    fig12() {
+      const HF = window.HitFeel, W = 920;
+      const A = new HF.Arena({ width: 120, height: 70, seed: 2, hud: false, knightX: 34, enemyX: 82 });
+      A.render();
+      const cvHtml = pxImg(A.fb, 0, 0, 120, 70, 3);
+      const box = (x, y, w, h, col, dash) => `<div style="position:absolute;left:${x * 3}px;top:${y * 3}px;width:${w * 3}px;height:${h * 3}px;border:3px ${dash ? 'dashed' : 'solid'} ${col};border-radius:4px;box-sizing:border-box"></div>`;
+      const left = `<div style="position:relative;width:360px;height:210px">${cvHtml}${box(28, 40, 9, 15, C.vision)}${box(37, 28, 22, 20, C.danger, true)}</div>`;
+      let hp = '';
+      hp += R(0, 30, 420, 34, { fill: C.panel2, rx: 8 }) + R(4, 34, 340, 26, { fill: C.camera, rx: 6 }) + R(348, 34, 68, 26, { fill: C.danger, rx: 6 });
+      hp += T(172, 52, '前 90%：正常结算', { size: 14, weight: 800, fill: C.bg, anchor: 'middle' }) + T(382, 52, '10%', { size: 14, weight: 900, fill: C.bg, anchor: 'middle' });
+      hp += T(0, 104, '最后 10% 血：暗中减伤 40%', { size: 15, weight: 800 }) + T(0, 130, '或带冷却地锁 1 血一次', { size: 15, weight: 800 }) + T(0, 160, '玩家只会记得「差一点就死了」', { size: 13, fill: C.muted });
+      const body = `<div style="display:flex;gap:60px;align-items:flex-start"><div><div style="font-weight:900;font-size:16px;margin-bottom:10px">判定偏向玩家</div>${left}<div style="font-size:13px;color:${C.muted};margin-top:10px"><b style="color:${C.vision}">实线</b> 受击框比身体小一圈　<b style="color:${C.danger}">虚线</b> 攻击框比刀光大一圈</div></div><div><div style="font-weight:900;font-size:16px;margin-bottom:10px">残血保护</div>${svg(420, 170, hp)}</div></div>`;
+      frame('12', '暗箱偏袒：让「擦边」和「丝血」都站在玩家这边', '看起来碰到就算中，看起来要死还能再撑一下', body, '框的大小关系、10% 与 40% 均来自 @noahduck283 帖子；像素画面由仓库引擎渲染');
+    },
+    fig13() {
+      const W = 920; let body = '';
+      const k = 24, x0 = 170, X = (ms) => x0 + ms * k;
+      const segs = [['模拟', 3, C.ui], ['绘制', 4, C.vision], ['后处理', 4, C.camera], ['特效', 3, C.physics], ['余量', 2.6, C.panel2]];
+      let t = 0;
+      body += T(x0 - 16, 40, '预热 + 对象池', { size: 15, weight: 800, anchor: 'end' });
+      segs.forEach(([lab, ms, col]) => {
+        const tc = col === C.panel2 ? C.muted : C.bg;
+        body += R(X(t) + 1.5, 10, ms * k - 3, 50, { fill: col, rx: 7 });
+        body += T(X(t + ms / 2), 31, lab, { size: 13, weight: 800, fill: tc, anchor: 'middle' }) + T(X(t + ms / 2), 50, ms + 'ms', { size: 12, weight: 700, fill: tc, anchor: 'middle' });
+        t += ms;
+      });
+      body += T(x0 - 16, 120, '首次放技能', { size: 15, weight: 800, anchor: 'end' });
+      body += R(X(0) + 1.5, 90, 16.6 * k - 3, 50, { fill: C.panel2, rx: 7 });
+      const sx = X(16.6) + 2, ex = W;
+      body += R(sx, 90, ex - sx, 50, { fill: C.danger, rx: 7 });
+      body += P(`M${sx + 50},86 l8,14 l-8,14 l8,14 l-8,14`, { stroke: C.bg, sw: 4 });
+      body += T((sx + 70 + ex) / 2, 121, '现编着色器 + GC 尖刺：> 45ms', { size: 14, weight: 900, fill: C.bg, anchor: 'middle' });
+      body += L(X(16.6), 0, X(16.6), 152, { stroke: C.physics, sw: 2, dash: '5 5' }) + T(X(16.6), 172, '16.6ms = 60fps 一帧', { size: 13, weight: 800, fill: C.physics, anchor: 'middle' });
+      frame('13', '稳帧：再好的打击感也扛不住一次掉帧', '着色器和音频在标题页预热；粒子、飘字走对象池并写死上限', svg(W, 180, body), '预算切分与 > 45ms 反例数值来自 @noahduck283 帖子图 4（教学示意，非实测）');
+    },
+    fig14() {
+      const HF = window.HitFeel;
+      const A = new HF.Arena({ width: 160, height: 84, seed: 4, hud: false, knightX: 50, enemyX: 104 });
+      A.render();
+      const shot = (filter, overlay) => `<div style="position:relative;width:270px;height:142px;border-radius:6px;overflow:hidden">${pxImg(A.fb, 0, 0, 160, 84, 1.6875, filter ? 'filter:' + filter : '')}${overlay || ''}</div>`;
+      const edge = `<div style="position:absolute;right:0;top:0;width:80px;height:100%;background:linear-gradient(to left, rgba(244,63,94,0.85), rgba(244,63,94,0))"></div><div style="position:absolute;right:10px;top:58px;font-weight:900;color:#fff;font-size:22px">◀</div>`;
+      const cell = (title, sub, html) => `<div><div style="font-weight:900;font-size:15px;margin-bottom:8px">${title}</div>${html}<div style="font-size:12.5px;color:${C.muted};margin-top:8px">${sub}</div></div>`;
+      let lp = '';
+      const Ax = axes(40, 10, 220, 110, [-0.2, 0.8], [0, 1], { xt: [0, 0.2, 0.4, 0.6], xf: (t) => t + 's' });
+      lp += Ax.g + R(Ax.X(0), 10, Ax.X(0.2) - Ax.X(0), 110, { fill: C.time, op: 0.18, rx: 0 });
+      lp += P(poly([[-0.2, 0.95], [0, 0.95], [0, 0.2], [0.2, 0.2], [0.3, 0.7], [0.45, 0.9], [0.8, 0.95]].map(([t, v]) => [Ax.X(t), Ax.Y(v)])), { stroke: C.time, sw: 2.6 });
+      lp += T(Ax.X(0.1), 30, '闷 0.2s', { size: 12.5, weight: 800, fill: C.time, anchor: 'middle' });
+      const body = `<div style="display:grid;grid-template-columns:repeat(3,270px);gap:24px">${cell('来袭方向 · 边缘亮起', '代替整屏红闪，主角周围始终看得清', shot('', edge))}${cell('挨重击 · BGM 低通', '截止频率骤降 0.2s 再回升（耳鸣感）', svg(270, 142, lp))}${cell('血量 < 25% · 褪色 + 心跳', '紧张感来自减法，而不是更多特效', shot('saturate(0.25) brightness(0.9)'))}</div>`;
+      frame('14', '危险感：做减法，别糊屏', '方向提示、听觉压迫、褪色心跳，比全屏闪红更清楚也更不伤眼', body, '0.2s、25% 阈值与边缘提示来自 @noahduck283 帖子图 2；截止频率曲线为示意');
+    },
+  };
+
+  FIGS[figId]();
+  window.FIG_READY = true;
+})();
+</script>
+</body>
+</html>

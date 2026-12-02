@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>HitFeel GIF scenes</title>
+<style>
+  :root { --bg: #0e0f1a; --panel: #1a1c2c; --line: #333c57; --text: #f4f4f4; --muted: #94b0c2;
+          --cyan: #73eff7; --yellow: #ffcd75; --red: #ef7d57; --green: #a7f070; --purple: #b6a3ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+  #stage { display: inline-flex; align-items: flex-start; flex-direction: column; gap: 10px; padding: 16px 18px 18px; background: var(--bg); }
+  .head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .title { font-size: 22px; font-weight: 900; letter-spacing: 0.5px; }
+  .title small { display: block; font-size: 14px; color: var(--muted); font-weight: 500; margin-top: 4px; }
+  .badge { font-size: 13px; font-weight: 800; color: var(--bg); background: var(--yellow); padding: 3px 10px; border-radius: 4px; white-space: nowrap; }
+  .lane { position: relative; width: fit-content; }
+  .lane canvas { display: block; image-rendering: pixelated; border-radius: 4px; box-shadow: 0 0 0 2px var(--line); }
+  .pill { position: absolute; top: 10px; right: 10px; font-size: 15px; font-weight: 900; padding: 4px 10px; border-radius: 4px;
+          background: rgba(14, 15, 26, 0.86); border: 2px solid currentColor; }
+  .pill.off { color: var(--red); } .pill.on { color: var(--green); } .pill.info { color: var(--cyan); }
+  .status { position: absolute; bottom: 10px; right: 10px; display: flex; gap: 6px; }
+  .chip { font-size: 13px; font-weight: 800; padding: 3px 8px; border-radius: 4px; background: rgba(14,15,26,0.86); color: var(--muted); border: 2px solid #333c57; }
+  .chip.lit { color: var(--bg); border-color: transparent; }
+  .chip.c-stop.lit { background: var(--purple); } .chip.c-flash.lit { background: #f4f4f4; } .chip.c-shake.lit { background: var(--green); }
+  .chip.c-kb.lit { background: var(--yellow); } .chip.c-buf.lit { background: var(--yellow); } .chip.c-drop.lit { background: var(--red); }
+  .timeline { display: flex; gap: 6px; align-self: stretch; }
+  .seg { flex: 1; text-align: center; font-size: 14px; font-weight: 700; padding: 7px 0; border-radius: 4px; background: var(--panel); color: var(--muted); border: 2px solid var(--line); }
+  .seg.lit { color: var(--bg); border-color: transparent; }
+  .graph { display: block; image-rendering: pixelated; border-radius: 4px; box-shadow: 0 0 0 2px var(--line); }
+  .keys { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--muted); align-self: stretch; flex-wrap: wrap; }
+  .key { min-width: 34px; text-align: center; padding: 4px 8px; border-radius: 4px; font-weight: 900; background: var(--panel); border: 2px solid var(--line); color: var(--muted); }
+  .key.lit { background: var(--yellow); color: var(--bg); border-color: transparent; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script src="../demo/engine/hitfeel.js"></script>
+<script>
+(function () {
+  const HF = window.HitFeel;
+  let SCALE = 3;
+  const stage = document.getElementById('stage');
+  const params = new URLSearchParams(location.search);
+  const sceneName = params.get('scene') || 'hero';
+
+  function el(tag, cls, html) { const e = document.createElement(tag); if (cls) e.className = cls; if (html !== undefined) e.innerHTML = html; return e; }
+  function header(title, sub, badge) {
+    const h = el('div', 'head');
+    h.appendChild(el('div', 'title', title + (sub ? `<small>${sub}</small>` : '')));
+    if (badge) h.appendChild(el('div', 'badge', badge));
+    stage.appendChild(h);
+  }
+  function lane(sim, pillText, pillCls, chips) {
+    const wrap = el('div', 'lane');
+    const cv = document.createElement('canvas');
+    cv.width = sim.W; cv.height = sim.H;
+    cv.style.width = sim.W * SCALE + 'px'; cv.style.height = sim.H * SCALE + 'px';
+    wrap.appendChild(cv);
+    if (pillText) wrap.appendChild(el('div', 'pill ' + pillCls, pillText));
+    const chipEls = {};
+    if (chips) {
+      const box = el('div', 'status');
+      for (const [key, label] of chips) { const c = el('div', 'chip c-' + key, label); chipEls[key] = c; box.appendChild(c); }
+      wrap.appendChild(box);
+    }
+    stage.appendChild(wrap);
+    return { sim, cv, chips: chipEls, draw() { sim.render(); sim.present(cv); } };
+  }
+  function timeline(segs) {
+    const t = el('div', 'timeline');
+    const els = segs.map(([label, color]) => { const s = el('div', 'seg', label); s.dataset.color = color; t.appendChild(s); return s; });
+    stage.appendChild(t);
+    return { set(i) { els.forEach((s, j) => { const on = j === i; s.classList.toggle('lit', on); s.style.background = on ? s.dataset.color : ''; }); } };
+  }
+  function lightChips(L) {
+    const s = L.sim;
+    if (L.chips.stop) { L.chips.stop.classList.toggle('lit', s.hitstop > 0); if (s.hitstop > 0) L.chips.stop.textContent = `HITSTOP ${s.stats.lastHitstop - s.hitstop + 1}/${s.stats.lastHitstop}f`; else L.chips.stop.textContent = 'HITSTOP'; }
+    if (L.chips.flash) L.chips.flash.classList.toggle('lit', s.enemy.flash > 0);
+    if (L.chips.shake) L.chips.shake.classList.toggle('lit', s.trauma > 0.08);
+    if (L.chips.kb) L.chips.kb.classList.toggle('lit', s.enemy.vx > 0.2 || s.enemy.h > 0);
+  }
+
+  const SCENES = {
+    // README hero: a full combo with every channel on, played near real time
+    hero() {
+      SCALE = 4; header('打击感 · 七通道全开', '轻 → 轻 → 重 → 终结技（每帧录制）', '≈0.8× 实时');
+      const A = new HF.Arena({ width: 200, height: 100, seed: 3 });
+      const L = lane(A, null, null, [['stop', 'HITSTOP'], ['flash', '闪白'], ['shake', '震屏'], ['kb', '击退']]);
+      const script = { 8: 'light', 26: 'light', 46: 'heavy', 84: 'finisher' };
+      return { frames: 200, fps: 50, step(i) { if (script[i]) A.press(script[i]); A.update(); L.draw(); lightChips(L); } };
+    },
+    // gif01: same heavy swing, feedback OFF vs ON
+    compare() {
+      header('同一刀重击：无反馈 vs 七通道反馈', '上：只扣血　下：闪白 + 顿帧 + 击退 + 震屏 + 火花 + 飘字', '0.5× 慢放');
+      const off = new HF.Arena({ width: 200, height: 92, seed: 5, fx: HF.FX_OFF, hud: false });
+      const on = new HF.Arena({ width: 200, height: 92, seed: 5, hud: false });
+      const L1 = lane(off, '无反馈', 'off');
+      const L2 = lane(on, '七通道全开', 'on', [['stop', 'HITSTOP'], ['flash', '闪白'], ['shake', '震屏'], ['kb', '击退']]);
+      const tl = timeline([['① 蓄力', '#94b0c2'], ['② 挥砍', '#73eff7'], ['③ 顿帧 6f', '#b6a3ff'], ['④ 击退 + 震屏', '#a7f070'], ['⑤ 收招', '#94b0c2']]);
+      const idx = { windup: 0, active: 1, hitstop: 2, knockback: 3, recover: 4, idle: 4 };
+      return { frames: 96, fps: 30, step(i) {
+        if (i === 10) { off.press('heavy'); on.press('heavy'); }
+        off.update(); on.update(); L1.draw(); L2.draw(); lightChips(L2);
+        tl.set(i < 10 ? -1 : idx[on.phase()]);
+      } };
+    },
+    // gif02: per-frame random jitter vs trauma^2 smooth noise, with a live trace
+    shake() {
+      header('震屏：每帧随机 vs trauma² 平滑噪声', '同样的命中，同样的 trauma，只换偏移的生成方式', '≈0.8× 实时');
+      const bad = new HF.Arena({ width: 200, height: 84, seed: 9, fx: { shake: 'random', maxShake: [6, 4], shakeScale: 1.4 }, hud: false });
+      const good = new HF.Arena({ width: 200, height: 84, seed: 9, fx: { shake: 'smooth', maxShake: [6, 4], shakeScale: 1.4 }, hud: false });
+      const L1 = lane(bad, '✗ 每帧随机偏移：发抖、像信号不良', 'off');
+      const L2 = lane(good, '✓ trauma² × 平滑噪声：有重量、会衰减', 'on');
+      const G = new HF.FB(200, 60);
+      const gc = document.createElement('canvas');
+      gc.className = 'graph'; gc.width = 200; gc.height = 60; gc.style.width = 200 * SCALE + 'px'; gc.style.height = 60 * SCALE + 'px';
+      stage.appendChild(gc);
+      const keys = el('div', 'keys', '<span style="color:#ffcd75">■ trauma</span><span style="color:#ef7d57">■ 随机偏移 X</span><span style="color:#a7f070">■ 平滑偏移 X</span><span style="margin-left:auto">重 · 重 · 轻 · 终结：同一条 trauma，红点乱跳、绿线顺滑地晃并衰减</span>');
+      stage.appendChild(keys);
+      const hist = [];
+      const script = { 10: 'heavy', 50: 'heavy', 90: 'light', 118: 'finisher' };
+      const FR = 200;
+      return { frames: FR, fps: 50, step(i) {
+        if (script[i]) { bad.press(script[i]); good.press(script[i]); }
+        bad.update(); good.update(); L1.draw(); L2.draw();
+        hist.push([good.trauma, bad.shakeRawX, good.shakeRawX]);
+        const C = HF.COLORS;
+        G.clear(C.K);
+        for (let x = 0; x < 200; x += 16) G.rect(x, 0, 1, 60, C.NAVY);
+        G.rect(0, 19, 200, 1, C.DGRAY);
+        G.rect(0, 40, 200, 1, C.NAVY);
+        hist.forEach(([t, bx, sx], k) => {
+          const x = Math.round(k * 199 / (FR - 1));
+          G.rect(x, 58 - Math.round(t * 16), 1, 1, C.YELLOW);
+          G.rect(x, Math.round(19 - (bx / 6) * 17), 1, 1, C.ORANGE);
+          G.rect(x, Math.round(19 - (sx / 6) * 17), 1, 2, C.LIME);
+        });
+        gc.getContext('2d').putImageData(G.img, 0, 0);
+      } };
+    },
+    // gif03: three tiers hitting on the same frame
+    tiers() {
+      header('分级顿帧：轻 2f · 重 6f · 终结 10f', '三条命中对齐在同一帧，看顿帧、震屏、击退如何拉开层次', '0.5× 慢放');
+      const mk = (seed) => new HF.Arena({ width: 200, height: 78, seed, hud: false });
+      const A = [mk(21), mk(22), mk(23)];
+      const labels = [['轻击 · 顿帧 2f ≈ 33ms', 'info'], ['重击 · 顿帧 6f = 100ms', 'info'], ['终结技 · 顿帧 10f + 慢放 + 黑边', 'on']];
+      const L = A.map((a, k) => lane(a, labels[k][0], labels[k][1], [['stop', 'HITSTOP'], ['shake', '震屏'], ['kb', '击退']]));
+      const press = { 25: [0, 'light'], 20: [1, 'heavy'], 12: [2, 'finisher'] };
+      return { frames: 110, fps: 30, step(i) {
+        if (press[i]) A[press[i][0]].press(press[i][1]);
+        A.forEach((a, k) => { a.update(); L[k].draw(); lightChips(L[k]); });
+      } };
+    },
+    // gif04: coyote time
+    coyote() {
+      header('土狼时间：离开平台后仍可起跳的 6 帧', '两边都在冲出边缘 4 帧后才按跳（人类反应常见的迟到）', '0.5× 慢放');
+      const off = new HF.CoyoteLane({ width: 200, height: 88, coyote: 0, seed: 31 });
+      const on = new HF.CoyoteLane({ width: 200, height: 88, coyote: 6, seed: 31 });
+      const L1 = lane(off, '无土狼时间：按了也掉下去', 'off');
+      const L2 = lane(on, '土狼时间 6f (100ms)：照样跳过去', 'on');
+      L1.draw = () => { off.render(); off.present(L1.cv); };
+      L2.draw = () => { on.render(); on.present(L2.cv); };
+      const keys = el('div', 'keys', '<span class="key" id="k-space">SPACE</span><span id="k-note">离开平台 4 帧后按下跳跃</span>');
+      stage.appendChild(keys);
+      const kEl = keys.querySelector('#k-space');
+      return { frames: 120, fps: 30, step(i) {
+        if (i === 49) { off.pressJump(); on.pressJump(); }
+        kEl.classList.toggle('lit', i >= 49 && i < 57);
+        off.update(); on.update(); L1.draw(); L2.draw();
+      } };
+    },
+    // gif05: input buffer
+    buffer() {
+      header('输入缓冲：顿帧和收招里提前按的键别丢', '同一串按键 K → J → L，都比可操作帧早 5–6 帧按下', '0.5× 慢放');
+      const off = new HF.Arena({ width: 200, height: 84, seed: 41, fx: { buffer: 0 }, hud: true });
+      const on = new HF.Arena({ width: 200, height: 84, seed: 41, fx: { buffer: 8 }, hud: true });
+      const L1 = lane(off, '无缓冲：提前按 = 吞键，连招断了', 'off');
+      const L2 = lane(on, '缓冲 8f (133ms)：记住意图，首个可操作帧打出', 'on');
+      const keys = el('div', 'keys', '<span class="key" data-k="K">K 重</span><span class="key" data-k="J">J 轻</span><span class="key" data-k="L">L 终结</span><span style="margin-left:auto">黄字 BUFFER = 已缓冲　红字 DROP = 被吞</span>');
+      stage.appendChild(keys);
+      const keyEls = {};
+      keys.querySelectorAll('.key').forEach((k) => { keyEls[k.dataset.k] = k; });
+      const script = { 8: ['K', 'heavy'], 28: ['J', 'light'], 45: ['L', 'finisher'] };
+      const lit = {};
+      return { frames: 140, fps: 30, step(i) {
+        if (script[i]) { const [k, t] = script[i]; off.press(t); on.press(t); lit[k] = i; }
+        for (const k in keyEls) keyEls[k].classList.toggle('lit', lit[k] !== undefined && i - lit[k] < 8);
+        off.update(); on.update(); L1.draw(); L2.draw();
+      } };
+    },
+  };
+
+  const scene = SCENES[sceneName]();
+  const firstCanvas = stage.querySelector('canvas');
+  if (firstCanvas) {
+    const w = parseInt(firstCanvas.style.width, 10);
+    stage.querySelectorAll('.head, .timeline, .keys').forEach((n) => { n.style.width = w + 'px'; });
+  }
+  let frame = 0;
+  window.SCENE = {
+    name: sceneName, frames: scene.frames, fps: scene.fps,
+    step() { scene.step(frame); frame++; return frame; },
+    ready: true,
+  };
+  // live preview when opened directly in a browser
+  if (!params.has('record')) {
+    let last = performance.now(), acc = 0;
+    (function loop(now) {
+      acc += now - last; last = now;
+      while (acc > 1000 / scene.fps) { acc -= 1000 / scene.fps; window.SCENE.step(); if (frame >= scene.frames) { location.reload(); return; } }
+      requestAnimationFrame(loop);
+    })(last);
+  }
+})();
+</script>
+</body>
+</html>

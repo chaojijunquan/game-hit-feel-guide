@@ -8,3 +8,7 @@ __pycache__/
 .idea/
 .vscode/
 *.zip
+
+source-notes/_frames/
+__pycache__/
+*_probe/

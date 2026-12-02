@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>打击感实验室 · Hit Feel Lab</title>
+<style>
+  :root { --bg: #0e0f1a; --panel: #1a1c2c; --panel2: #232638; --line: #333c57; --text: #f4f4f4; --muted: #94b0c2;
+          --cyan: #73eff7; --yellow: #ffcd75; --red: #ef7d57; --green: #a7f070; --purple: #b6a3ff; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 24px; border-bottom: 2px solid var(--line); }
+  h1 { margin: 0; font-size: 20px; font-weight: 900; }
+  h1 small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 10px; }
+  .keys { display: flex; gap: 8px; font-size: 13px; color: var(--muted); align-items: center; flex-wrap: wrap; }
+  .key { padding: 3px 9px; border-radius: 4px; background: var(--panel); border: 2px solid var(--line); color: var(--text); font-weight: 800; min-width: 28px; text-align: center; transition: background 0.05s; }
+  .key.lit { background: var(--yellow); color: var(--bg); border-color: transparent; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; padding: 20px 24px 32px; max-width: 1240px; margin: 0 auto; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } }
+  .stage { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+  .lane { position: relative; }
+  .lane canvas { display: block; image-rendering: pixelated; border-radius: 6px; box-shadow: 0 0 0 2px var(--line); max-width: 100%; height: auto; }
+  .pill { position: absolute; top: 10px; right: 10px; font-size: 14px; font-weight: 900; padding: 3px 10px; border-radius: 4px; background: rgba(14,15,26,0.86); border: 2px solid currentColor; }
+  .pill.off { color: var(--red); } .pill.on { color: var(--green); }
+  .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+  .buttons button { font: inherit; font-weight: 800; font-size: 14px; color: var(--text); background: var(--panel); border: 2px solid var(--line); border-radius: 6px; padding: 8px 14px; cursor: pointer; }
+  .buttons button:hover { border-color: var(--cyan); }
+  .buttons button span { color: var(--muted); font-weight: 600; margin-left: 6px; font-size: 12px; }
+  aside { display: flex; flex-direction: column; gap: 14px; }
+  .card { background: var(--panel); border: 2px solid var(--line); border-radius: 10px; padding: 14px; }
+  .card h2 { margin: 0 0 10px; font-size: 13px; letter-spacing: 1px; color: var(--cyan); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13.5px; padding: 5px 0; }
+  .row input[type=checkbox] { width: 17px; height: 17px; accent-color: var(--green); }
+  .slider { padding: 6px 0; font-size: 13px; }
+  .slider .top { display: flex; justify-content: space-between; color: var(--muted); }
+  .slider .top b { color: var(--text); }
+  .slider input { width: 100%; accent-color: var(--cyan); }
+  select { font: inherit; font-size: 13px; background: var(--panel2); color: var(--text); border: 2px solid var(--line); border-radius: 4px; padding: 2px 6px; }
+  .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .metric { background: var(--panel2); border-radius: 6px; padding: 8px 10px; }
+  .metric .k { font-size: 11.5px; color: var(--muted); }
+  .metric .v { font-size: 17px; font-weight: 900; margin-top: 2px; }
+  .tip { font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+  .tip b { color: var(--yellow); }
+</style>
+</head>
+<body>
+<header>
+  <h1>打击感实验室<small>同一个像素引擎驱动 GIF 和这里的手感；所有声音实时合成</small></h1>
+  <div class="keys"><span class="key" data-k="j">J</span>轻击 <span class="key" data-k="k">K</span>重击 <span class="key" data-k="l">L</span>终结技 <span class="key" data-k="h">H</span>巨兽反击（挨打） <span class="key" data-k="m">M</span>静音</div>
+</header>
+<main>
+  <section class="stage" id="stage">
+    <div class="lane" id="laneOff"><canvas id="cvOff"></canvas><div class="pill off">无反馈（对照）</div></div>
+    <div class="lane" id="laneOn"><canvas id="cvOn"></canvas><div class="pill on">你的配置</div></div>
+    <div class="buttons">
+      <button data-a="light">轻击<span>J</span></button>
+      <button data-a="heavy">重击<span>K</span></button>
+      <button data-a="finisher">终结技<span>L</span></button>
+      <button data-a="combo">演示连招<span>J J K L</span></button>
+      <button data-a="hurt">巨兽反击<span>H</span></button>
+    </div>
+    <div class="card tip">
+      试试这几个对比：<br>
+      ① 把 <b>顿帧倍率</b> 拉到 0，再连按 K —— 重击立刻变「轻飘」。<br>
+      ② <b>震屏方式</b> 切到「每帧随机」，同样的 trauma 会变成发抖。<br>
+      ③ <b>输入缓冲</b> 拉到 0，在重击顿帧里提前按 J —— 头顶出现红色 DROP，连招断了。<br>
+      ④ 按 <b>H</b> 让巨兽反击：骑士同样有闪白、顿帧、被击退浮空、震屏、火花碎块、掉血数字和血条残影，右边缘亮红光提示来袭方向，背景音乐闷 0.2 秒；被打时攻击会被打断、有短暂硬直。<br>
+      ⑤ 打开 <b>可访问性模式</b>：闪白封顶 1 帧、震屏降到 30%、关掉终结技全屏闪光、边缘红光减弱。
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>对照</h2>
+      <label class="row">显示「无反馈」对照画面 <input type="checkbox" id="optCompare" checked></label>
+      <label class="row">声音 <input type="checkbox" id="optSound" checked></label>
+      <label class="row">背景音乐（测压音 / 低通） <input type="checkbox" id="optBgm"></label>
+    </div>
+    <div class="card">
+      <h2>通道开关</h2>
+      <label class="row">受击闪白 <input type="checkbox" data-fx="flash" checked></label>
+      <label class="row">顿帧 hitstop <input type="checkbox" data-fx="hitstop" checked></label>
+      <label class="row">击退 + 受击硬直 <input type="checkbox" data-fx="knockback" checked></label>
+      <label class="row">刀光残影 <input type="checkbox" data-fx="smear" checked></label>
+      <label class="row">命中火花 <input type="checkbox" data-fx="spark" checked></label>
+      <label class="row">粒子 / 碎块 / 尘土 <input type="checkbox" data-fx="particles" checked></label>
+      <label class="row">挤压回弹 <input type="checkbox" data-fx="squash" checked></label>
+      <label class="row">伤害数字 + 连击数 <input type="checkbox" data-fx="numbers" checked></label>
+      <label class="row">血条残影 <input type="checkbox" data-fx="hpGhost" checked></label>
+      <label class="row">终结技演出（黑边 / 慢放） <input type="checkbox" data-fx="finisherFx" checked></label>
+      <label class="row">受击方向提示（屏幕边缘） <input type="checkbox" data-fx="hurtEdge" checked></label>
+      <label class="row">震屏方式
+        <select id="optShake"><option value="smooth">trauma² 平滑噪声</option><option value="random">每帧随机（反例）</option><option value="none">关闭</option></select>
+      </label>
+      <label class="row">可访问性模式（减震 / 减闪） <input type="checkbox" data-fx="wcag"></label>
+    </div>
+    <div class="card">
+      <h2>参数</h2>
+      <div class="slider"><div class="top">顿帧倍率 <b id="vHs">1.0×</b></div><input type="range" id="sHs" min="0" max="2" step="0.1" value="1"></div>
+      <div class="slider"><div class="top">震屏强度 <b id="vSh">1.0×</b></div><input type="range" id="sSh" min="0" max="2" step="0.1" value="1"></div>
+      <div class="slider"><div class="top">闪白帧数倍率 <b id="vFl">1.0×</b></div><input type="range" id="sFl" min="0" max="2" step="0.5" value="1"></div>
+      <div class="slider"><div class="top">输入缓冲 <b id="vBuf">8f · 133ms</b></div><input type="range" id="sBuf" min="0" max="15" step="1" value="8"></div>
+      <div class="slider"><div class="top">1 秒顿帧预算 <b id="vBud">18f · 300ms</b></div><input type="range" id="sBud" min="6" max="40" step="1" value="18"></div>
+    </div>
+    <div class="card">
+      <h2>实时读数</h2>
+      <div class="metrics">
+        <div class="metric"><div class="k">上一次顿帧</div><div class="v" id="mHs">—</div></div>
+        <div class="metric"><div class="k">trauma / shake</div><div class="v" id="mTr">0 / 0</div></div>
+        <div class="metric"><div class="k">1 秒内顿帧</div><div class="v" id="mBud">0f</div></div>
+        <div class="metric"><div class="k">1 秒内闪光</div><div class="v" id="mFl">0</div></div>
+      </div>
+    </div>
+  </aside>
+</main>
+<script src="engine/hitfeel.js"></script>
+<script>
+(function () {
+  const HF = window.HitFeel;
+  const $ = (id) => document.getElementById(id);
+  const W = 200, H = 96;
+
+  // ---------------------------------------------------------------- audio (procedural)
+  let ac = null, master = null, bgmGain = null, bgmFilter = null, bgmTimer = null, step = 0;
+  function audio() {
+    if (!ac) {
+      ac = new (window.AudioContext || window.webkitAudioContext)();
+      master = ac.createGain(); master.gain.value = 0.7; master.connect(ac.destination);
+      bgmFilter = ac.createBiquadFilter(); bgmFilter.type = 'lowpass'; bgmFilter.frequency.value = 18000;
+      bgmGain = ac.createGain(); bgmGain.gain.value = 0.18;
+      bgmFilter.connect(bgmGain); bgmGain.connect(master);
+    }
+    if (ac.state === 'suspended') ac.resume();
+    return ac;
+  }
+  const soundOn = () => $('optSound').checked;
+  function noise(dur) {
+    const n = Math.floor(ac.sampleRate * dur), b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    const s = ac.createBufferSource(); s.buffer = b; return s;
+  }
+  function env(node, t, peak, dur) {
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    node.connect(g); g.connect(master); return g;
+  }
+  function thump(f0, f1, dur, peak) {
+    const t = ac.currentTime, o = ac.createOscillator();
+    o.type = 'sine'; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    env(o, t, peak, dur); o.start(t); o.stop(t + dur + 0.02);
+  }
+  function band(freq, q, dur, peak, type = 'bandpass') {
+    const t = ac.currentTime, s = noise(dur), f = ac.createBiquadFilter();
+    f.type = type; f.frequency.value = freq; f.Q.value = q; s.connect(f); env(f, t, peak, dur); s.start(t);
+  }
+  const SFX = {
+    hit(tier) {
+      if (tier === 'light') { thump(170, 70, 0.12, 0.35); band(1900, 1.2, 0.06, 0.25); band(6500, 0.7, 0.025, 0.12, 'highpass'); }
+      if (tier === 'heavy') { thump(130, 45, 0.26, 0.65); band(1400, 1, 0.1, 0.4); band(5200, 0.7, 0.04, 0.16, 'highpass'); duck(0.35, 0.3); }
+      if (tier === 'finisher') {
+        thump(110, 32, 0.5, 0.85); thump(55, 30, 0.7, 0.5); band(1100, 0.8, 0.16, 0.5); band(4800, 0.7, 0.06, 0.2, 'highpass');
+        const t = ac.currentTime, o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = 1320; env(o, t, 0.08, 0.6); o.start(t); o.stop(t + 0.62);
+        duck(0.2, 0.55);
+      }
+    },
+    swing(tier) {
+      const t = ac.currentTime, s = noise(0.14), f = ac.createBiquadFilter();
+      f.type = 'bandpass'; f.Q.value = 1.4; f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(tier === 'light' ? 2600 : 1800, t + 0.12);
+      s.connect(f); env(f, t, tier === 'light' ? 0.12 : 0.2, 0.14); s.start(t);
+    },
+    windup(tier) {
+      if (tier !== 'finisher') return;
+      const t = ac.currentTime, o = ac.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.28);
+      const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400; o.connect(f); env(f, t, 0.06, 0.3); o.start(t); o.stop(t + 0.32);
+    },
+    whiff() { band(900, 1.4, 0.1, 0.12); },
+    wall() { thump(90, 40, 0.2, 0.5); band(700, 1, 0.08, 0.25); },
+    enemyWindup() {
+      const t = ac.currentTime, o = ac.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(70, t); o.frequency.linearRampToValueAtTime(110, t + 0.18);
+      const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 500; o.connect(f); env(f, t, 0.12, 0.2); o.start(t); o.stop(t + 0.22);
+    },
+    enemySwing() { band(380, 1.2, 0.12, 0.18); },
+    enemyWhiff() { band(300, 1.2, 0.1, 0.1); },
+    playerHit() { thump(140, 38, 0.24, 0.6); band(900, 1, 0.09, 0.35); band(4200, 0.8, 0.04, 0.14, 'highpass'); hurtLowpass(); },
+    dropped() { const t = ac.currentTime, o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 140; env(o, t, 0.05, 0.08); o.start(t); o.stop(t + 0.1); },
+    buffered() { const t = ac.currentTime, o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 880; env(o, t, 0.03, 0.05); o.start(t); o.stop(t + 0.06); },
+  };
+  function duck(level, back) {
+    if (!bgmGain || !$('optBgm').checked) return;
+    const t = ac.currentTime; bgmGain.gain.cancelScheduledValues(t);
+    // level = fraction of the normal BGM volume (heavy ≈ 35%), then ramp back
+    bgmGain.gain.setValueAtTime(0.18 * level, t); bgmGain.gain.linearRampToValueAtTime(0.18, t + back);
+  }
+  function hurtLowpass() {
+    if (!bgmFilter) return;
+    const t = ac.currentTime; bgmFilter.frequency.cancelScheduledValues(t);
+    bgmFilter.frequency.setValueAtTime(700, t); bgmFilter.frequency.setValueAtTime(700, t + 0.2); bgmFilter.frequency.exponentialRampToValueAtTime(18000, t + 0.5);
+  }
+  function bgmTick() {
+    if (!ac || !$('optBgm').checked) return;
+    const t = ac.currentTime, bass = [55, 55, 65.4, 55, 73.4, 55, 65.4, 49][step % 8];
+    const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = bass;
+    const g = ac.createGain(); g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(g); g.connect(bgmFilter); o.start(t); o.stop(t + 0.22);
+    if (step % 2 === 0) { const k = ac.createOscillator(); k.frequency.setValueAtTime(120, t); k.frequency.exponentialRampToValueAtTime(40, t + 0.12); const kg = ac.createGain(); kg.gain.setValueAtTime(0.5, t); kg.gain.exponentialRampToValueAtTime(0.001, t + 0.14); k.connect(kg); kg.connect(bgmFilter); k.start(t); k.stop(t + 0.15); }
+    step++;
+  }
+  $('optBgm').addEventListener('change', () => { audio(); if ($('optBgm').checked && !bgmTimer) bgmTimer = setInterval(bgmTick, 230); if (!$('optBgm').checked && bgmTimer) { clearInterval(bgmTimer); bgmTimer = null; } });
+
+  // ---------------------------------------------------------------- sims
+  const onEvent = (type, data) => { if (!soundOn() || !ac) return; if (SFX[type]) SFX[type](data); };
+  const off = new HF.Arena({ width: W, height: H, seed: 12, fx: HF.FX_OFF, hud: false });
+  const on = new HF.Arena({ width: W, height: H, seed: 12, onEvent });
+  function readFx() {
+    const fx = {};
+    document.querySelectorAll('[data-fx]').forEach((c) => { fx[c.dataset.fx] = c.checked; });
+    fx.shake = $('optShake').value;
+    fx.hitstopScale = +$('sHs').value; fx.shakeScale = +$('sSh').value; fx.flashScale = +$('sFl').value;
+    fx.buffer = +$('sBuf').value; fx.hitstopBudget = +$('sBud').value;
+    Object.assign(on.fx, fx);
+    $('vHs').textContent = fx.hitstopScale.toFixed(1) + '×';
+    $('vSh').textContent = fx.shakeScale.toFixed(1) + '×';
+    $('vFl').textContent = fx.flashScale.toFixed(1) + '×';
+    $('vBuf').textContent = `${fx.buffer}f · ${Math.round(fx.buffer * 1000 / 60)}ms`;
+    $('vBud').textContent = `${fx.hitstopBudget}f · ${Math.round(fx.hitstopBudget * 1000 / 60)}ms`;
+  }
+  document.querySelectorAll('aside input, aside select').forEach((e) => e.addEventListener('input', readFx));
+  readFx();
+
+  function layout() {
+    const compare = $('optCompare').checked;
+    $('laneOff').style.display = compare ? '' : 'none';
+    const scale = compare ? 3 : 4;
+    for (const id of ['cvOff', 'cvOn']) { const c = $(id); c.width = W; c.height = H; c.style.width = W * scale + 'px'; }
+  }
+  $('optCompare').addEventListener('change', layout);
+  layout();
+
+  // ---------------------------------------------------------------- input
+  const queue = [];
+  function act(a) {
+    audio();
+    if (a === 'hurt') { off.enemyAttack(); on.enemyAttack(); return; }
+    if (a === 'combo') { const t0 = sim; [['light', 0], ['light', 16], ['heavy', 34], ['finisher', 70]].forEach(([k, d]) => queue.push([t0 + d, k])); return; }
+    off.press(a); on.press(a);
+  }
+  const keyMap = { j: 'light', k: 'heavy', l: 'finisher', h: 'hurt' };
+  window.addEventListener('keydown', (e) => {
+    const k = e.key.toLowerCase();
+    const kEl = document.querySelector(`.key[data-k="${k}"]`);
+    if (kEl) { kEl.classList.add('lit'); setTimeout(() => kEl.classList.remove('lit'), 120); }
+    if (e.repeat) return;
+    if (k === 'm') { $('optSound').checked = !$('optSound').checked; return; }
+    if (keyMap[k]) { e.preventDefault(); act(keyMap[k]); }
+  });
+  document.querySelectorAll('.buttons button').forEach((b) => b.addEventListener('click', () => act(b.dataset.a)));
+
+  // ---------------------------------------------------------------- fixed 60 Hz loop
+  let sim = 0, acc = 0, last = performance.now();
+  function frame(now) {
+    acc += Math.min(100, now - last); last = now;
+    while (acc >= 1000 / 60) {
+      acc -= 1000 / 60; sim++;
+      while (queue.length && queue[0][0] <= sim) { const [, k] = queue.shift(); off.press(k); on.press(k); }
+      off.update(); on.update();
+    }
+    if ($('optCompare').checked) { off.render(); off.present($('cvOff')); }
+    on.render(); on.present($('cvOn'));
+    const s = on.trauma * on.trauma;
+    $('mHs').textContent = on.stats.hits ? on.stats.lastHitstop + 'f' : '—';
+    $('mTr').textContent = `${on.trauma.toFixed(2)} / ${s.toFixed(2)}`;
+    $('mBud').textContent = on.hitstopLog.reduce((a, h) => a + h.n, 0) + 'f';
+    $('mFl').textContent = on.flashLog.length;
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
