@@ -9,16 +9,22 @@
           --cyan: #73eff7; --yellow: #ffcd75; --red: #ef7d57; --green: #a7f070; --purple: #b6a3ff; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text); font-family: "Noto Sans SC", "Microsoft YaHei", "PingFang SC", sans-serif; }
-  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 14px 24px; border-bottom: 2px solid var(--line); }
-  h1 { margin: 0; font-size: 20px; font-weight: 900; }
-  h1 small { font-size: 13px; color: var(--muted); font-weight: 500; margin-left: 10px; }
-  .brand { display: flex; flex-direction: column; gap: 6px; }
-  .repo { display: inline-flex; align-items: center; gap: 8px; width: fit-content; font-size: 13px; font-weight: 700; color: var(--text); text-decoration: none;
-          background: var(--panel); border: 2px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 2px solid var(--line); }
+  h1 { margin: 0; font-size: 19px; font-weight: 900; }
+  h1 small { font-size: 12.5px; color: var(--muted); font-weight: 500; margin-left: 8px; }
+  .brand { display: flex; flex-direction: column; gap: 5px; }
+  .repo { display: inline-flex; align-items: center; gap: 6px; width: fit-content; font-size: 12px; font-weight: 700; color: var(--text); text-decoration: none;
+          background: var(--panel); border: 2px solid var(--line); border-radius: 6px; padding: 3px 9px; }
   .repo:hover { border-color: var(--yellow); }
   .repo svg { width: 16px; height: 16px; fill: currentColor; }
   .repo b { color: var(--yellow); }
   .repo span { color: var(--muted); font-weight: 500; }
+  .head-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .style-switch { display: inline-flex; background: var(--panel); border: 2px solid var(--line); border-radius: 7px; padding: 2px; gap: 2px; }
+  .st-btn { font: inherit; font-size: 12.5px; font-weight: 800; color: var(--muted); background: transparent; border: none; border-radius: 5px; padding: 4px 10px; cursor: pointer; transition: background 0.1s, color 0.1s; }
+  .st-btn:hover { color: var(--text); }
+  .st-btn.active[data-style="pixel"] { background: #2d4b36; color: var(--green); }
+  .st-btn.active[data-style="ink"] { background: #4a2320; color: #f4eee1; box-shadow: inset 0 0 0 1px #c42b22; }
   .keys { display: flex; gap: 8px; font-size: 13px; color: var(--muted); align-items: center; flex-wrap: wrap; }
   .key { padding: 3px 9px; border-radius: 4px; background: var(--panel); border: 2px solid var(--line); color: var(--text); font-weight: 800; min-width: 28px; text-align: center; transition: background 0.05s; }
   .key.lit { background: var(--yellow); color: var(--bg); border-color: transparent; }
@@ -31,6 +37,7 @@
   .lane { position: relative; width: 100%; }
   .views-grid.no-compare #laneSide { width: auto; max-width: 100%; }
   .lane canvas { display: block; image-rendering: pixelated; border-radius: 6px; box-shadow: 0 0 0 2px var(--line); width: 100%; max-width: 100%; height: auto; }
+  .views-grid.ink-mode .lane canvas { image-rendering: auto; box-shadow: 0 0 0 2px #6b5e4c; }
   .pill { position: absolute; top: 8px; right: 8px; font-size: 12.5px; font-weight: 900; padding: 2px 9px; border-radius: 4px; background: rgba(14,15,26,0.88); border: 2px solid currentColor; white-space: nowrap; }
   .pill.off { color: var(--red); } .pill.on { color: var(--green); } .pill.top { color: var(--cyan); } .pill.iso { color: var(--yellow); }
   .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -58,13 +65,19 @@
 <body>
 <header>
   <div class="brand">
-    <h1>打击感实验室<small>横版 · 上帝俯视 90° · 斜 45° 三视角同屏同步演示；同一像素引擎驱动，声音实时合成</small></h1>
-    <a class="repo" href="https://github.com/chaojijunquan/game-hit-feel-guide" target="_blank" rel="noopener" title="游戏打击感指南：图文指南、引擎代码与 3 个 Agent Skill">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-      <b>github.com/chaojijunquan/game-hit-feel-guide</b><span>· 游戏打击感指南与 Agent Skills</span>
-    </a>
+    <h1>打击感实验室<small>像素 / 武侠水墨双风格 · 横版 / 上帝俯视 90° / 斜 45° 三视角同步演示</small></h1>
+    <div class="head-row">
+      <div class="style-switch" role="group" aria-label="美术风格">
+        <button type="button" class="st-btn active" data-style="pixel">👾 经典像素 · 骑士战巨兽</button>
+        <button type="button" class="st-btn" data-style="ink">🖌️ 中国武侠 · 水墨斩饕餮</button>
+      </div>
+      <a class="repo" href="https://github.com/chaojijunquan/game-hit-feel-guide" target="_blank" rel="noopener" title="游戏打击感指南：图文指南、引擎代码与 3 个 Agent Skill">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+        <b>github.com/chaojijunquan/game-hit-feel-guide</b><span>· 指南与 Skills</span>
+      </a>
+    </div>
   </div>
-  <div class="keys"><span class="key" data-k="j">J</span>轻击 <span class="key" data-k="k">K</span>重击 <span class="key" data-k="l">L</span>终结技 <span class="key" data-k="h">H</span>巨兽反击（挨打） <span class="key" data-k="m">M</span>静音</div>
+  <div class="keys"><span class="key" data-k="j">J</span>轻击 <span class="key" data-k="k">K</span>重击 <span class="key" data-k="l">L</span>终结技 <span class="key" data-k="h">H</span><span id="keyHurtLabel">巨兽反击（挨打）</span> <span class="key" data-k="m">M</span>静音</div>
 </header>
 <main>
   <section class="stage" id="stage">
@@ -79,7 +92,7 @@
       <button data-a="heavy">重击<span>K</span></button>
       <button data-a="finisher">终结技<span>L</span></button>
       <button data-a="combo">演示连招<span>J J K L</span></button>
-      <button data-a="hurt">巨兽反击<span>H</span></button>
+      <button data-a="hurt" id="btnHurt">巨兽反击<span>H</span></button>
     </div>
     <div class="card tip">
       试试这几个对比：<br>
@@ -143,11 +156,15 @@
   </aside>
 </main>
 <script src="engine/hitfeel.js"></script>
+<script src="engine/inkfeel.js"></script>
 <script>
 (function () {
   const HF = window.HitFeel;
+  const ink = new window.InkFeel.InkRenderer();
   const $ = (id) => document.getElementById(id);
   const W = 220, H = 110;
+  let currentStyle = new URLSearchParams(location.search).get('style') === 'ink' ? 'ink' : 'pixel';
+  const isInk = () => currentStyle === 'ink';
 
   // ---------------------------------------------------------------- audio (procedural)
   let ac = null, master = null, bgmGain = null, bgmFilter = null, bgmTimer = null, step = 0;
@@ -188,7 +205,8 @@
       if (tier === 'heavy') { thump(130, 45, 0.26, 0.65); band(1400, 1, 0.1, 0.4); band(5200, 0.7, 0.04, 0.16, 'highpass'); duck(0.35, 0.3); }
       if (tier === 'finisher') {
         thump(110, 32, 0.5, 0.85); thump(55, 30, 0.7, 0.5); band(1100, 0.8, 0.16, 0.5); band(4800, 0.7, 0.06, 0.2, 'highpass');
-        const t = ac.currentTime, o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = 1320; env(o, t, 0.08, 0.6); o.start(t); o.stop(t + 0.62);
+        const t = ac.currentTime, o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = isInk() ? 1046.5 : 1320; env(o, t, 0.09, 0.65); o.start(t); o.stop(t + 0.67);
+        if (isInk()) { const o2 = ac.createOscillator(); o2.type = 'sine'; o2.frequency.value = 1568; env(o2, t, 0.05, 0.55); o2.start(t); o2.stop(t + 0.58); }
         duck(0.2, 0.55);
       }
     },
@@ -196,6 +214,11 @@
       const t = ac.currentTime, s = noise(0.14), f = ac.createBiquadFilter();
       f.type = 'bandpass'; f.Q.value = 1.4; f.frequency.setValueAtTime(500, t); f.frequency.exponentialRampToValueAtTime(tier === 'light' ? 2600 : 1800, t + 0.12);
       s.connect(f); env(f, t, tier === 'light' ? 0.12 : 0.2, 0.14); s.start(t);
+      if (isInk()) {
+        const o = ac.createOscillator(); o.type = 'triangle';
+        o.frequency.setValueAtTime(tier === 'light' ? 1680 : 1280, t); o.frequency.exponentialRampToValueAtTime(tier === 'light' ? 2480 : 1960, t + 0.11);
+        env(o, t, 0.035, 0.12); o.start(t); o.stop(t + 0.13);
+      }
     },
     windup(tier) {
       if (tier !== 'finisher') return;
@@ -228,7 +251,8 @@
   }
   function bgmTick() {
     if (!ac || !$('optBgm').checked) return;
-    const t = ac.currentTime, bass = [55, 55, 65.4, 55, 73.4, 55, 65.4, 49][step % 8];
+    const notes = isInk() ? [55, 65.4, 73.4, 82.4, 98, 82.4, 73.4, 65.4] : [55, 55, 65.4, 55, 73.4, 55, 65.4, 49];
+    const t = ac.currentTime, bass = notes[step % 8];
     const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = bass;
     const g = ac.createGain(); g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     o.connect(g); g.connect(bgmFilter); o.start(t); o.stop(t + 0.22);
@@ -280,14 +304,24 @@
     const compare = $('optCompare').checked;
     $('laneOff').style.display = compare ? '' : 'none';
     $('viewsGrid').classList.toggle('no-compare', !compare);
+    $('viewsGrid').classList.toggle('ink-mode', isInk());
+    const cw = isInk() ? W * 3 : W, ch = isInk() ? H * 3 : H;
     for (const id of ['cvOff', 'cvSide', 'cvTop', 'cvIso']) {
       const c = $(id);
-      c.width = W; c.height = H;
+      if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
       c.style.width = (!compare && id === 'cvSide') ? (W * 3 + 'px') : '';
     }
   }
+  function setStyle(style) {
+    currentStyle = style === 'ink' ? 'ink' : 'pixel';
+    document.querySelectorAll('.st-btn').forEach((b) => b.classList.toggle('active', b.dataset.style === currentStyle));
+    $('btnHurt').innerHTML = (isInk() ? '饕餮反扑' : '巨兽反击') + '<span>H</span>';
+    $('keyHurtLabel').textContent = isInk() ? '饕餮反扑（挨打）' : '巨兽反击（挨打）';
+    layout();
+    drawAll();
+  }
+  document.querySelectorAll('.st-btn').forEach((b) => b.addEventListener('click', () => setStyle(b.dataset.style)));
   $('optCompare').addEventListener('change', layout);
-  layout();
 
   // ---------------------------------------------------------------- input
   const queue = [];
@@ -318,11 +352,15 @@
     }
     for (const s of allSims()) s.update();
   }
+  function presentOne(simInst, cv) {
+    if (isInk()) { ink.present(simInst, cv); }
+    else { simInst.render(); simInst.present(cv); }
+  }
   function drawAll() {
-    if ($('optCompare').checked) { off.render(); off.present($('cvOff')); }
-    onSide.render(); onSide.present($('cvSide'));
-    onTop.render(); onTop.present($('cvTop'));
-    onIso.render(); onIso.present($('cvIso'));
+    if ($('optCompare').checked) presentOne(off, $('cvOff'));
+    presentOne(onSide, $('cvSide'));
+    presentOne(onTop, $('cvTop'));
+    presentOne(onIso, $('cvIso'));
     const s = onSide.trauma * onSide.trauma;
     $('mHs').textContent = onSide.stats.hits ? onSide.stats.lastHitstop + 'f' : '—';
     $('mTr').textContent = `${onSide.trauma.toFixed(2)} / ${s.toFixed(2)}`;
@@ -344,9 +382,11 @@
     act,
     stepOne,
     drawAll,
+    setStyle,
+    getStyle: () => currentStyle,
     setManual: (v) => { manualStep = !!v; },
   };
-  drawAll();
+  setStyle(currentStyle);
   requestAnimationFrame(frame);
 })();
 </script>

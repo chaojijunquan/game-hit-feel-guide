@@ -1733,5 +1733,5 @@
     }
   }
 
-  global.HitFeel = { Arena, CoyoteLane, FB, Mask, TIERS, FX_ON, FX_OFF, PALETTE: HEX, COLORS: { K, PURPLE, RED, ORANGE, YELLOW, LIME, GREEN, TEAL, NAVY, BLUE, SKY, CYAN, WHITE, LGRAY, GRAY, DGRAY } };
+  global.HitFeel = { Arena, CoyoteLane, FB, Mask, TIERS, ENEMY_ATTACK, FX_ON, FX_OFF, PALETTE: HEX, COLORS: { K, PURPLE, RED, ORANGE, YELLOW, LIME, GREEN, TEAL, NAVY, BLUE, SKY, CYAN, WHITE, LGRAY, GRAY, DGRAY } };
 })(typeof window !== 'undefined' ? window : globalThis);
