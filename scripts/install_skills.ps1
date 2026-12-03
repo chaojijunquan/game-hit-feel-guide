@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
   一键将 game-hit-feel-{brief,add,eval} 三个自包含 Skill 以物理副本方式安装到本机常用 AI 编程工具。
   同时支持本地运行与远程一行命令安装（无需 git clone、无需 Node.js）。
