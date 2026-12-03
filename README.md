@@ -10,7 +10,7 @@
 [![Unity](https://img.shields.io/badge/Unity-C%23-222c37?style=flat-square&logo=unity&logoColor=white)](code/unity)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-3-ffcd75?style=flat-square)](skills)
 
-[**▶ 在线试玩**](https://chaojijunquan.github.io/game-hit-feel-guide/) · [**🖌️ 鬼谷水墨版**](https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink) · [源码](demo/hit-feel-lab.html) · [**📖 图文指南**](打击感指南.md) · [**🧩 Agent Skills**](#三个-agent-skill) · [**🎬 动图演示**](#动图演示)
+[**▶ 在线试玩**](https://chaojijunquan.github.io/game-hit-feel-guide/) · [**🖌️ 鬼谷水墨·修仙**](https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink) · [**⚔️ 鬼谷水墨·武侠**](https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=wuxia) · [源码](demo/hit-feel-lab.html) · [**📖 图文指南**](打击感指南.md) · [**🧩 Agent Skills**](#三个-agent-skill) · [**🎬 动图演示**](#动图演示)
 
 <img src="images/gif00-hero-combo.gif" alt="像素骑士对绿色巨兽打出轻、轻、重、终结技四段连招：闪白、顿帧、刀光、火花、击退、震屏、伤害数字、终结技黑边与放射线全部开启" width="100%">
 
@@ -165,19 +165,24 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
 
 ## 快速开始
 
-1. **先玩**：直接 [**▶ 在线试玩（经典像素）**](https://chaojijunquan.github.io/game-hit-feel-guide/) 或 [**🖌️ 在线试玩（鬼谷水墨仙侠）**](https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink)，也可以下载仓库后双击 [`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)，不用装任何东西。页面支持**经典像素（骑士战巨兽）**与**《鬼谷八荒》风工笔水墨仙侠（白衣剑修斩《山海经》饕餮）**一键切换，并同屏同步演示**横版侧视 / 上帝俯视 90° / 斜 45°（2.5D）**三个视角，`J` 轻击、`K` 重击、`L` 终结技、`H` 怪物反击（主角挨打也有完整受击反馈）、`M` 静音。
+1. **先玩**：直接 [**▶ 在线试玩（经典像素）**](https://chaojijunquan.github.io/game-hit-feel-guide/) · [**🖌️ 鬼谷水墨·修仙**](https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink) · [**⚔️ 鬼谷水墨·武侠（单手剑法）**](https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=wuxia)，也可以下载仓库后双击 [`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)，不用装任何东西。页面支持**三套独立美术与动作模式**一键切换（**经典像素骑士** / **鬼谷水墨·修仙御剑** / **鬼谷水墨·武侠单手中国剑法**），同屏同步演示**横版侧视 / 上帝俯视 90° / 斜 45°（2.5D）**三视角与左上角无反馈对照，`J` 轻击、`K` 重击、`L` 终结技、`H` 强敌反击（主角挨打也有完整受击与格挡反馈）、`M` 静音。
 
 <table>
   <tr>
-    <td width="50%" valign="top">
-      <b>👾 经典像素风 · 骑士战巨兽</b><br>
+    <td width="33%" valign="top">
+      <b>👾 经典像素 · 骑士战巨兽</b><br>
       <sub>Sweetie-16 软件像素帧缓冲，三视角同步对比</sub><br><br>
       <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html"><img src="images/lab-screenshot.png" alt="经典像素风打击感实验室界面" width="100%"></a>
     </td>
-    <td width="50%" valign="top">
-      <b>🖌️ 鬼谷水墨仙侠风 · 剑修斩《山海经》饕餮</b><br>
-      <sub>13 件工笔水墨 WebP（共 777 KB）：OpenAI gpt-image-2.6-sunburst 三视角原画与 90° 俯视动作图集 + Doubao-Seedance-2.5-flash 待机及 3 段侧视战斗动作图集 + OhMyGame MCP Seedance 2.5 专属移动步态图集（亚像素平滑与迟滞保持零抖动回位，全覆盖三视角与无反馈对照），配 60fps 护体四灵剑、真实招式残影与飞白剑罡</sub><br><br>
-      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink"><img src="images/lab-ink-screenshot.png" alt="鬼谷水墨仙侠风打击感实验室界面：白衣剑修凌空剑指前方施展万剑归宗将山海经饕餮击飞浮空，三视角与无反馈对照同步展示真武侠肢体动作" width="100%"></a>
+    <td width="33%" valign="top">
+      <b>🖌️ 鬼谷水墨 · 修仙御剑</b><br>
+      <sub>白衣剑修斩《山海经》饕餮 · 13 件 WebP（777 KB），护体四灵剑、飞白剑罡与「万剑归宗」60fps 特效，零抖动回位</sub><br><br>
+      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink"><img src="images/lab-ink-screenshot.png" alt="鬼谷水墨修仙风打击感实验室界面：白衣剑修凌空剑指前方施展万剑归宗将山海经饕餮击飞浮空" width="100%"></a>
+    </td>
+    <td width="34%" valign="top">
+      <b>⚔️ 鬼谷水墨 · 武侠单手剑</b><br>
+      <sub>青锋剑客战玄铁重刀统领 · 13 件 WebP 仅 720.6 KB（Seedance 2.5 真待机与零抖动移动步态 + 全套单手青锋剑法与重刀反击，0.343 ms/帧）</sub><br><br>
+      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=wuxia"><img src="images/lab-wuxia-screenshot.png" alt="鬼谷水墨武侠单手中国剑法打击感实验室界面：竹林青崖间剑客施展白虹贯日单手斜劈重刀统领，焦墨飞白剑气与冷银锋芒三视角同步呈现" width="100%"></a>
     </td>
   </tr>
 </table>
@@ -190,10 +195,12 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
 ```text
 打击感指南.md              图文正文
 demo/
-  hit-feel-lab.html        交互实验室（经典像素 / 鬼谷水墨双风格 × 三视角同屏同步）
+  hit-feel-lab.html        交互实验室（经典像素 / 鬼谷水墨·修仙 / 鬼谷水墨·武侠 三模式 × 三视角同屏同步）
   engine/hitfeel.js        像素引擎（实验室和所有 GIF 共用，60Hz 确定性模拟）
-  engine/inkfeel.js        鬼谷水墨御剑渲染器（全招式动作状态机 / 亚像素平滑零抖动回位 / 真实招式残影 / 护体四灵剑 / 飞白剑罡 / 万剑归宗）
-  assets/ink/              13 件工笔水墨 WebP（三视角底图、Seedance 2.5 Flash 待机与战斗动作图集、OhMyGame MCP Seedance 2.5 专属移动步态图集、gpt-image-2.6 90° 俯视动作图集，共 777 KB）
+  engine/inkfeel.js        鬼谷水墨·修仙渲染器（全招式状态机 / 零抖动回位 / 护体四灵剑 / 飞白剑罡 / 万剑归宗）
+  engine/wuxiafeel.js      鬼谷水墨·武侠单手剑渲染器（纯正单手青锋剑法 / 青竹点水 / 白虹贯日 / 一剑惊鸿 / 玄铁霸刀格挡 / 零抖动回位）
+  assets/ink/              13 件修仙水墨 WebP（三视角底图、Seedance 2.5 待机/战斗/移动步态图集与 90° 俯视动作，共 777 KB）
+  assets/wuxia/            13 件武侠水墨 WebP（竹林三视角底图、Seedance 2.5 真待机/零抖动移动步态、12 帧单手剑法与重刀动作图集，共 720.6 KB）
 code/                      Godot 4 / Phaser / Unity 参考实现
 images/
   gif00 ~ gif05            动态演示
