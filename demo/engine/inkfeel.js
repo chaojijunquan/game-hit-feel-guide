@@ -1,51 +1,72 @@
 /*
- * InkFeel — 中国武侠 · 水墨风格高分渲染器（白衣佩剑侠客 vs 《山海经》凶兽·饕餮）
- * 直接读取 HitFeel.Arena 的 60Hz 确定性状态（side / topdown / iso 三视角全覆盖），
- * 以 3× 高清 Canvas 2D 宣纸水墨画风呈现：宣纸肌理、飞白剑气、泼墨飞溅、朱砂印章、苍劲毛笔字。
+ * InkFeel — 《鬼谷八荒》正统国风工笔水墨 · 60fps 御剑动态与特效引擎（白衣青金剑修 vs 洪荒凶兽·饕餮）
+ * 严格兼容 HitFeel.Arena 60Hz 确定性仿真（side / topdown / iso 三视角 + 无反馈对照画布），
+ * 100% 兼容 file:// 协议双击离线打开（零 crossOrigin / 零 getImageData / 零 toDataURL）。
  */
 (function (global) {
   'use strict';
 
-  const S = 3; // 逻辑坐标 (220x110) -> 高清画布 (660x330)
+  const S = 3; // 逻辑坐标 (220×110) -> 高清画布 (660×330)
+  const STRIP_FRAMES = 8; // θ = 2π * k / 8 精确首尾无缝 8 帧周期循环
+
   const C = {
-    paper0: '#f4eee1',
+    paper0: '#f3ece0',
     paper1: '#e6dec9',
     paper2: '#d5cab0',
-    night0: '#272a30',
-    night1: '#15171b',
-    ink0: '#101215', // 焦墨
-    ink1: '#1e2227', // 浓墨
-    ink2: '#353c44', // 重墨
-    ink3: '#68727c', // 淡墨
-    ink4: '#a3acb3', // 清墨
-    robe: '#f1f3ef',
-    robeShade: '#cdd6d8',
-    cyan: '#2c5868',
-    cyanHi: '#5a8fa0',
-    red: '#c42b22',
-    redHi: '#e04235',
-    redDark: '#7d1914',
-    bronze: '#35524a',
-    gold: '#c89a3c',
-    bamboo: '#2e6e53',
-    bambooHi: '#4f9c79',
+    night0: '#10151f',
+    night1: '#0a0e16',
+    ink0: '#0f1318',       // 焦墨
+    ink1: '#1d242c',       // 浓墨
+    ink2: '#333e48',       // 重墨
+    ink3: '#687580',       // 淡墨
+    qingDark: '#1b5766',   // 深苍青
+    qing: '#3498a8',       // 苍青灵气
+    qingHi: '#7ee6ee',     // 青冥剑芒
+    qingCore: '#ebfcff',   // 剑心高光
+    goldDark: '#7d5e24',   // 古暗金
+    gold: '#cfa64e',       // 青金
+    goldHi: '#f7e5a8',     // 金芒
+    redDark: '#6b1414',    // 煞血暗红
+    red: '#bf2822',        // 朱砂印红
+    redHi: '#eb4b3c',      // 赤煞裂芒
+    jade0: '#1f6b60',      // 墨玉青
+    jade1: '#4dc7b4',      // 灵玉亮青
+    ghostHp: '#f3ead2',    // 白金延迟血槽
+  };
+
+  // 三视角角色缩放与踩地微调表（与 7 张 WebP 资产契约对齐，联调时可精准微调）
+  const LAYOUT = {
+    side: {
+      heroScale: 0.82,
+      taotieScale: 0.84,
+      heroFootYOffset: 3,
+      taotieFootYOffset: 4,
+      heroAnchorYRatio: 172 / 180,
+      taotieAnchorYRatio: 212 / 220,
+    },
+    topdown: {
+      heroScale: 0.72,
+      taotieScale: 0.78,
+    },
+    iso: {
+      heroScale: 0.70,
+      taotieScale: 0.74,
+      heroFootYOffset: -2,
+      taotieFootYOffset: -1,
+      heroAnchorYRatio: 172 / 180,
+      taotieAnchorYRatio: 212 / 220,
+    },
   };
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, t) => a + (b - a) * t;
   const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
-  const easeInOut = (t) => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  const easeInOut = (t) => {
+    t = clamp(t, 0, 1);
+    return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  };
 
-  function rng32(seed) {
-    let s = seed >>> 0;
-    return function () {
-      s = (s + 0x6D2B79F5) | 0;
-      let t = Math.imul(s ^ (s >>> 15), 1 | s);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-  }
-
-  // 与 hitfeel.js 严格对齐的 2:1 等轴投影（乘以 S=3）
+  // 严格对齐 hitfeel.js 的 2:1 等轴投影（乘以 S=3）
   function isoOrigin(W, H) {
     return { ox: Math.round(W * 0.48) * S, oy: Math.round(H * 0.70) * S };
   }
@@ -56,881 +77,630 @@
     };
   }
 
-  // ---------------------------------------------------------------- calligraphic primitives
+  // ---------------------------------------------------------------- Asset Loader (file:// safe, zero crossOrigin)
+  const SCRIPT_SRC = (typeof document !== 'undefined' && document.currentScript && document.currentScript.src) || '';
+  function resolveAssetUrl(filename) {
+    if (SCRIPT_SRC) {
+      try { return new URL('../assets/ink/' + filename, SCRIPT_SRC).href; } catch (_) {}
+    }
+    return 'assets/ink/' + filename;
+  }
+
+  const ASSET_MANIFEST = {
+    bg_side: 'bg_side.webp',
+    bg_topdown: 'bg_topdown.webp',
+    bg_iso: 'bg_iso.webp',
+    hero_side_strip: 'hero_side_strip.webp',
+    taotie_side_strip: 'taotie_side_strip.webp',
+    hero_topdown: 'hero_topdown.webp',
+    taotie_topdown: 'taotie_topdown.webp',
+  };
+
+  const ASSETS = {};
+  const TINT_CACHE = new Map();
+  let _readyResolve = null;
+  const READY_PROMISE = new Promise((res) => { _readyResolve = res; });
+
+  function initAssets() {
+    if (typeof Image === 'undefined') {
+      if (_readyResolve) _readyResolve(ASSETS);
+      return;
+    }
+    const keys = Object.keys(ASSET_MANIFEST);
+    let settled = 0;
+    const onDone = () => {
+      settled++;
+      if (settled >= keys.length && _readyResolve) _readyResolve(ASSETS);
+    };
+    for (const key of keys) {
+      const img = new Image();
+      // 严禁设置 img.crossOrigin，确保 file:// 协议双击零 CORS 报错
+      img.decoding = 'async';
+      img.addEventListener('load', onDone, { once: true });
+      img.addEventListener('error', onDone, { once: true });
+      img.src = resolveAssetUrl(ASSET_MANIFEST[key]);
+      ASSETS[key] = img;
+    }
+  }
+  initAssets();
+
+  function isReady(img) {
+    return !!(img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0);
+  }
+
+  // 离屏 Canvas + source-in 剪影缓存（受击纯白闪白 / 苍青身法残影 / 蓄力青光，零像素读回）
+  function getTintedAsset(key, color, tag) {
+    const img = ASSETS[key];
+    if (!isReady(img)) return null;
+    const cacheKey = key + ':' + tag;
+    let cv = TINT_CACHE.get(cacheKey);
+    if (cv) return cv;
+    cv = document.createElement('canvas');
+    cv.width = img.naturalWidth;
+    cv.height = img.naturalHeight;
+    const octx = cv.getContext('2d');
+    octx.drawImage(img, 0, 0);
+    octx.globalCompositeOperation = 'source-in';
+    octx.fillStyle = color;
+    octx.fillRect(0, 0, cv.width, cv.height);
+    octx.globalCompositeOperation = 'source-over';
+    TINT_CACHE.set(cacheKey, cv);
+    return cv;
+  }
+
+  // ---------------------------------------------------------------- Pre-baked lightweight procedural FX sprites
+  const FX_SPRITES = {};
+
+  function getShadowSprite() {
+    if (FX_SPRITES.shadow) return FX_SPRITES.shadow;
+    const cv = document.createElement('canvas');
+    cv.width = 96; cv.height = 48;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(48, 24, 4, 48, 24, 44);
+    g.addColorStop(0, 'rgba(12, 16, 20, 0.56)');
+    g.addColorStop(0.55, 'rgba(18, 22, 28, 0.28)');
+    g.addColorStop(1, 'rgba(18, 22, 28, 0)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.ellipse(48, 24, 44, 20, 0, 0, Math.PI * 2);
+    c.fill();
+    FX_SPRITES.shadow = cv;
+    return cv;
+  }
+
+  function getMistSprite(dark) {
+    const key = dark ? 'mistDark' : 'mistLight';
+    if (FX_SPRITES[key]) return FX_SPRITES[key];
+    const cv = document.createElement('canvas');
+    cv.width = 240; cv.height = 84;
+    const c = cv.getContext('2d');
+    const g = c.createRadialGradient(120, 42, 8, 120, 42, 114);
+    if (dark) {
+      g.addColorStop(0, 'rgba(126, 230, 238, 0.22)');
+      g.addColorStop(0.55, 'rgba(52, 152, 168, 0.09)');
+      g.addColorStop(1, 'rgba(10, 14, 22, 0)');
+    } else {
+      g.addColorStop(0, 'rgba(248, 244, 234, 0.52)');
+      g.addColorStop(0.55, 'rgba(220, 232, 234, 0.22)');
+      g.addColorStop(1, 'rgba(243, 236, 224, 0)');
+    }
+    c.fillStyle = g;
+    c.beginPath();
+    c.ellipse(120, 42, 112, 36, 0, 0, Math.PI * 2);
+    c.fill();
+    FX_SPRITES[key] = cv;
+    return cv;
+  }
+
+  function getRuneRingSprite() {
+    if (FX_SPRITES.runeRing) return FX_SPRITES.runeRing;
+    const sz = 220, half = sz / 2;
+    const cv = document.createElement('canvas');
+    cv.width = sz; cv.height = sz;
+    const c = cv.getContext('2d');
+    c.translate(half, half);
+
+    // 淡青金外灵晕
+    const g = c.createRadialGradient(0, 0, 56, 0, 0, 106);
+    g.addColorStop(0, 'rgba(52, 152, 168, 0)');
+    g.addColorStop(0.65, 'rgba(207, 166, 78, 0.14)');
+    g.addColorStop(0.85, 'rgba(126, 230, 238, 0.20)');
+    g.addColorStop(1, 'rgba(52, 152, 168, 0)');
+    c.fillStyle = g;
+    c.beginPath(); c.arc(0, 0, 106, 0, Math.PI * 2); c.fill();
+
+    // 双层暗金古法阵环
+    c.strokeStyle = 'rgba(207, 166, 78, 0.85)';
+    c.lineWidth = 2.4;
+    c.beginPath(); c.arc(0, 0, 88, 0, Math.PI * 2); c.stroke();
+    c.lineWidth = 1.4;
+    c.strokeStyle = 'rgba(126, 230, 238, 0.72)';
+    c.beginPath(); c.arc(0, 0, 74, 0, Math.PI * 2); c.stroke();
+    c.strokeStyle = 'rgba(207, 166, 78, 0.52)';
+    c.beginPath(); c.arc(0, 0, 56, 0, Math.PI * 2); c.stroke();
+
+    // 八卦三爻符纹 + 十二地支星点
+    const trigrams = [[1,1,1],[0,1,1],[1,0,1],[0,0,1],[1,1,0],[0,1,0],[1,0,0],[0,0,0]];
+    c.strokeStyle = 'rgba(247, 229, 168, 0.88)';
+    c.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      c.save();
+      c.rotate((i / 8) * Math.PI * 2);
+      for (let b = 0; b < 3; b++) {
+        const rr = 60 + b * 4.5;
+        if (trigrams[i][b]) {
+          c.beginPath(); c.moveTo(-8, -rr); c.lineTo(8, -rr); c.stroke();
+        } else {
+          c.beginPath();
+          c.moveTo(-8, -rr); c.lineTo(-2, -rr);
+          c.moveTo(2, -rr); c.lineTo(8, -rr);
+          c.stroke();
+        }
+      }
+      c.restore();
+    }
+    // 十二剑阵刻度
+    c.fillStyle = 'rgba(126, 230, 238, 0.9)';
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      c.beginPath(); c.arc(Math.cos(a) * 81, Math.sin(a) * 81, 2.2, 0, Math.PI * 2); c.fill();
+    }
+    FX_SPRITES.runeRing = cv;
+    return cv;
+  }
+
+  function getFinisherSealSprite() {
+    if (FX_SPRITES.finSeal) return FX_SPRITES.finSeal;
+    const sz = 72;
+    const cv = document.createElement('canvas');
+    cv.width = sz; cv.height = sz;
+    const c = cv.getContext('2d');
+    // 印泥底色 + 轻微古篆斑驳感
+    c.fillStyle = '#b7231d';
+    c.beginPath();
+    c.roundRect ? c.roundRect(2, 2, sz - 4, sz - 4, 4) : c.rect(2, 2, sz - 4, sz - 4);
+    c.fill();
+    c.strokeStyle = '#f6efe0';
+    c.lineWidth = 2.2;
+    c.strokeRect(6, 6, sz - 12, sz - 12);
+    c.strokeStyle = 'rgba(246, 239, 224, 0.45)';
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(sz / 2, 9); c.lineTo(sz / 2, sz - 9);
+    c.moveTo(9, sz / 2); c.lineTo(sz - 9, sz / 2);
+    c.stroke();
+    // 传统朱印右起竖读：右上「万」右下「剑」左上「归」左下「宗」
+    c.fillStyle = '#f9f3e6';
+    c.font = '900 22px "STKaiti","KaiTi","FangSong","Noto Serif SC",serif';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillText('万', sz * 0.72, sz * 0.30);
+    c.fillText('剑', sz * 0.72, sz * 0.72);
+    c.fillText('归', sz * 0.28, sz * 0.30);
+    c.fillText('宗', sz * 0.28, sz * 0.72);
+    FX_SPRITES.finSeal = cv;
+    return cv;
+  }
+
+  // ---------------------------------------------------------------- Calligraphic Drawing Helpers
   function taperedStroke(ctx, pts, wStart, wMid, wEnd, color, alpha = 1) {
-    if (pts.length < 2) return;
-    const left = [], right = [];
-    for (let i = 0; i < pts.length; i++) {
-      const t = i / (pts.length - 1);
+    const n = pts.length;
+    if (n < 2 || alpha <= 0.004) return;
+    const lx = new Float32Array(n), ly = new Float32Array(n);
+    const rx = new Float32Array(n), ry = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
       const w = t < 0.5 ? wStart + (wMid - wStart) * (t * 2) : wMid + (wEnd - wMid) * ((t - 0.5) * 2);
-      const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(pts.length - 1, i + 1)];
+      const p0 = pts[i > 0 ? i - 1 : 0];
+      const p1 = pts[i < n - 1 ? i + 1 : n - 1];
       let dx = p1[0] - p0[0], dy = p1[1] - p0[1];
       const len = Math.hypot(dx, dy) || 1;
       dx /= len; dy /= len;
       const nx = -dy * w * 0.5, ny = dx * w * 0.5;
-      left.push([pts[i][0] + nx, pts[i][1] + ny]);
-      right.push([pts[i][0] - nx, pts[i][1] - ny]);
+      lx[i] = pts[i][0] + nx; ly[i] = pts[i][1] + ny;
+      rx[i] = pts[i][0] - nx; ry[i] = pts[i][1] - ny;
     }
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.moveTo(left[0][0], left[0][1]);
-    for (let i = 1; i < left.length; i++) ctx.lineTo(left[i][0], left[i][1]);
-    for (let i = right.length - 1; i >= 0; i--) ctx.lineTo(right[i][0], right[i][1]);
+    ctx.moveTo(lx[0], ly[0]);
+    for (let i = 1; i < n; i++) ctx.lineTo(lx[i], ly[i]);
+    for (let i = n - 1; i >= 0; i--) ctx.lineTo(rx[i], ry[i]);
     ctx.closePath();
     ctx.fill();
     ctx.restore();
   }
 
   function inkBlob(ctx, x, y, r, color, alpha = 1) {
+    if (alpha <= 0.005 || r <= 0.2) return;
     ctx.save();
     ctx.fillStyle = color;
-    ctx.globalAlpha = alpha * 0.25;
-    ctx.beginPath(); ctx.arc(x, y, r * 1.45, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = alpha * 0.26;
+    ctx.beginPath(); ctx.arc(x, y, r * 1.55, 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = alpha;
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
   }
 
-  function drawSeal(ctx, x, y, size, ch, alpha = 0.85) {
+  function drawSmallSeal(ctx, x, y, size, ch, alpha = 0.9) {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.fillStyle = C.red;
     ctx.fillRect(x, y, size, size);
     ctx.strokeStyle = C.paper0;
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.3;
     ctx.strokeRect(x + 2, y + 2, size - 4, size - 4);
     ctx.fillStyle = C.paper0;
     ctx.font = `900 ${Math.round(size * 0.62)}px "STKaiti","KaiTi","FangSong","Noto Serif SC",serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(ch, x + size / 2, y + size / 2 + 1);
+    ctx.fillText(ch, x + size * 0.5, y + size * 0.5 + 1);
     ctx.restore();
   }
 
-  // ---------------------------------------------------------------- Xuan paper & perspective background baking
-  function paintXuanBase(ctx, CW, CH, dark, seed) {
-    const r = rng32(seed);
-    const g = ctx.createRadialGradient(CW * 0.5, CH * 0.45, CW * 0.08, CW * 0.5, CH * 0.5, CW * 0.65);
-    if (dark) {
-      g.addColorStop(0, C.night0);
-      g.addColorStop(1, C.night1);
-    } else {
-      g.addColorStop(0, C.paper0);
-      g.addColorStop(0.7, C.paper1);
-      g.addColorStop(1, C.paper2);
-    }
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, CW, CH);
-    // 宣纸细纤维纹理与微斑
+  // 绘制一柄水墨青金飞剑（原点在剑心，剑尖朝 +x）
+  function drawSpiritSword(ctx, x, y, angle, length, width, alpha = 1, giant = false) {
+    if (alpha <= 0.01) return;
+    const half = length * 0.5;
+    const hilt = -half * 0.65;
+    const tip = half * 1.1;
     ctx.save();
-    ctx.strokeStyle = dark ? 'rgba(220,226,232,0.035)' : 'rgba(95,82,64,0.055)';
-    ctx.lineWidth = 1;
-    for (let i = 0; i < 420; i++) {
-      const x = r() * CW, y = r() * CH, l = 4 + r() * 14, ang = (r() - 0.5) * 0.5;
+    ctx.translate(x, y);
+    ctx.rotate(angle);
+    ctx.globalAlpha = alpha;
+
+    // 1. 青金灵气外晕（巨剑虚影叠双层玉青辉光）
+    if (giant) {
+      ctx.fillStyle = 'rgba(52, 152, 168, 0.24)';
       ctx.beginPath();
-      ctx.moveTo(x, y);
-      ctx.lineTo(x + Math.cos(ang) * l, y + Math.sin(ang) * l);
-      ctx.stroke();
-    }
-    ctx.fillStyle = dark ? 'rgba(200,210,220,0.04)' : 'rgba(80,68,52,0.05)';
-    for (let i = 0; i < 360; i++) {
-      ctx.fillRect(r() * CW, r() * CH, 1 + r() * 1.5, 1 + r() * 1.5);
-    }
-    ctx.restore();
-  }
-
-  function bakeSideInkBg(W, H, dark) {
-    const CW = W * S, CH = H * S, fy = (H - 14) * S;
-    const cv = document.createElement('canvas');
-    cv.width = CW; cv.height = CH;
-    const ctx = cv.getContext('2d');
-    paintXuanBase(ctx, CW, CH, dark, 101);
-
-    // 淡墨红日/寒月意境
-    ctx.save();
-    ctx.fillStyle = dark ? 'rgba(236,230,216,0.14)' : 'rgba(196,43,34,0.11)';
-    ctx.beginPath(); ctx.arc(CW * 0.72, CH * 0.25, 34, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-
-    // 三层远山晕染
-    const drawMountain = (pts, col, a) => {
-      ctx.save();
-      ctx.globalAlpha = a;
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(0, fy);
-      for (const [px, py] of pts) ctx.lineTo(px * CW, py * CH);
-      ctx.lineTo(CW, fy);
+      ctx.moveTo(hilt - 10, 0);
+      ctx.lineTo(hilt + 8, -width * 2.15);
+      ctx.lineTo(tip + 14, 0);
+      ctx.lineTo(hilt + 8, width * 2.15);
       ctx.closePath();
       ctx.fill();
-      ctx.restore();
-    };
-    const mCol = dark ? '#7e8994' : C.ink2;
-    drawMountain([[0, 0.58], [0.16, 0.34], [0.33, 0.48], [0.54, 0.26], [0.76, 0.45], [0.92, 0.30], [1, 0.42]], mCol, dark ? 0.14 : 0.11);
-    drawMountain([[0, 0.68], [0.12, 0.48], [0.28, 0.58], [0.46, 0.42], [0.68, 0.56], [0.85, 0.40], [1, 0.54]], mCol, dark ? 0.20 : 0.17);
-    drawMountain([[0, 0.78], [0.20, 0.62], [0.42, 0.72], [0.64, 0.60], [0.88, 0.70], [1, 0.64]], dark ? '#4c545e' : C.ink1, dark ? 0.25 : 0.14);
-
-    // 山脚留白云雾渐变
-    const mist = ctx.createLinearGradient(0, fy - 76, 0, fy);
-    mist.addColorStop(0, dark ? 'rgba(39,42,48,0)' : 'rgba(244,238,225,0)');
-    mist.addColorStop(1, dark ? 'rgba(39,42,48,0.65)' : 'rgba(244,238,225,0.72)');
-    ctx.fillStyle = mist;
-    ctx.fillRect(0, fy - 76, CW, 76);
-
-    // 右侧远山飞檐古亭剪影
-    ctx.save();
-    ctx.fillStyle = dark ? 'rgba(180,190,200,0.22)' : 'rgba(35,40,46,0.24)';
-    const px = CW * 0.84, py = fy - 118;
+    }
+    ctx.fillStyle = giant ? 'rgba(126, 230, 238, 0.36)' : 'rgba(52, 152, 168, 0.34)';
     ctx.beginPath();
-    ctx.moveTo(px - 28, py + 12); ctx.quadraticCurveTo(px, py - 2, px + 28, py + 12);
-    ctx.lineTo(px + 20, py + 16); ctx.lineTo(px - 20, py + 16); ctx.closePath(); ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(px - 20, py + 2); ctx.quadraticCurveTo(px, py - 12, px + 20, py + 2);
-    ctx.lineTo(px + 12, py + 5); ctx.lineTo(px - 12, py + 5); ctx.closePath(); ctx.fill();
-    ctx.fillRect(px - 12, py + 16, 3, 22);
-    ctx.fillRect(px + 9, py + 16, 3, 22);
-    ctx.restore();
-
-    // 左侧墨竹竿
-    const bCol = dark ? 'rgba(160,175,185,0.28)' : 'rgba(24,28,32,0.34)';
-    for (const [bx, lean, w] of [[42, -8, 4.5], [64, 5, 3.4], [82, -4, 2.5]]) {
-      taperedStroke(ctx, [[bx, fy], [bx + lean * 0.5, fy - 110], [bx + lean, 16]], w, w * 0.85, w * 0.5, bCol, 1);
-      ctx.fillStyle = dark ? 'rgba(210,220,225,0.2)' : 'rgba(244,238,225,0.55)';
-      for (let ny = fy - 42; ny > 30; ny -= 46) ctx.fillRect(bx + lean * ((fy - ny) / fy) - w * 0.7, ny, w * 1.4, 1.5);
-    }
-
-    // 枯笔横扫地面石岸
-    const grd = ctx.createLinearGradient(0, fy, 0, CH);
-    grd.addColorStop(0, dark ? '#1a1d22' : '#c8beaa');
-    grd.addColorStop(1, dark ? '#0d0f12' : '#968b76');
-    ctx.fillStyle = grd;
-    ctx.fillRect(0, fy, CW, CH - fy);
-    taperedStroke(ctx, [[0, fy], [CW * 0.35, fy - 1.5], [CW * 0.7, fy + 1], [CW, fy - 0.5]], 4, 6, 3.5, dark ? '#6d7782' : C.ink1, 0.85);
-    taperedStroke(ctx, [[16, fy + 5], [CW * 0.5, fy + 4], [CW - 20, fy + 6]], 1.5, 2.5, 1, dark ? '#454d56' : C.ink2, 0.45);
-    // 岸边墨草
-    for (let x = 22; x < CW - 20; x += 68) {
-      taperedStroke(ctx, [[x, fy + 1], [x - 5, fy - 7], [x - 9, fy - 13]], 2, 1.2, 0.3, dark ? '#7e8892' : C.ink2, 0.45);
-      taperedStroke(ctx, [[x + 4, fy + 1], [x + 9, fy - 6], [x + 13, fy - 11]], 1.8, 1, 0.3, dark ? '#7e8892' : C.ink2, 0.4);
-    }
-    if (!dark) drawSeal(ctx, 18, CH - 28, 20, '武', 0.72);
-    return cv;
-  }
-
-  function bakeTopDownInkBg(W, H, dark) {
-    const CW = W * S, CH = H * S;
-    const cv = document.createElement('canvas');
-    cv.width = CW; cv.height = CH;
-    const ctx = cv.getContext('2d');
-    paintXuanBase(ctx, CW, CH, dark, 202);
-
-    const padL = 36, padR = 39, padT = 36, padB = 33;
-    const cx = Math.round(W * 0.52) * S, cy = Math.round(H * 0.52) * S;
-
-    // 演武石坪淡墨方砖缝
-    ctx.save();
-    ctx.strokeStyle = dark ? 'rgba(150,165,178,0.12)' : 'rgba(40,46,52,0.11)';
-    ctx.lineWidth = 1;
-    for (let x = padL; x <= CW - padR; x += 42) {
-      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, CH - padB); ctx.stroke();
-    }
-    for (let y = padT; y <= CH - padB; y += 42) {
-      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(CW - padR, y); ctx.stroke();
-    }
-
-    // 中央水墨太极阴阳双鱼图 + 八卦方位环
-    const tr = 62;
-    ctx.strokeStyle = dark ? 'rgba(180,192,204,0.22)' : 'rgba(28,32,38,0.18)';
-    ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.arc(cx, cy, tr + 14, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.arc(cx, cy, tr, 0, Math.PI * 2); ctx.stroke();
-
-    // 阴半鱼（淡墨填充）
-    ctx.fillStyle = dark ? 'rgba(180,192,204,0.12)' : 'rgba(26,30,36,0.12)';
-    ctx.beginPath();
-    ctx.arc(cx, cy, tr, -Math.PI / 2, Math.PI / 2);
-    ctx.arc(cx, cy + tr / 2, tr / 2, Math.PI / 2, -Math.PI / 2, true);
-    ctx.arc(cx, cy - tr / 2, tr / 2, Math.PI / 2, -Math.PI / 2, false);
+    ctx.moveTo(hilt - 6, 0);
+    ctx.lineTo(hilt + 4, -width * 1.45);
+    ctx.lineTo(tip + 6, 0);
+    ctx.lineTo(hilt + 4, width * 1.45);
     ctx.closePath();
     ctx.fill();
-    // 阴阳眼
-    ctx.beginPath(); ctx.arc(cx, cy - tr / 2, 7.5, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = dark ? C.night0 : C.paper0;
-    ctx.beginPath(); ctx.arc(cx, cy + tr / 2, 7.5, 0, Math.PI * 2); ctx.fill();
 
-    // 八卦八方位三爻纹
-    const trigrams = [[1,1,1],[0,1,1],[1,0,1],[0,0,1],[1,1,0],[0,1,0],[1,0,0],[0,0,0]];
-    ctx.strokeStyle = dark ? 'rgba(180,192,204,0.22)' : 'rgba(30,34,40,0.22)';
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 8; i++) {
-      const ang = (i / 8) * Math.PI * 2;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(ang);
-      for (let b = 0; b < 3; b++) {
-        const rr = tr + 20 + b * 4.5;
-        if (trigrams[i][b]) {
-          ctx.beginPath(); ctx.moveTo(-10, -rr); ctx.lineTo(10, -rr); ctx.stroke();
-        } else {
-          ctx.beginPath(); ctx.moveTo(-10, -rr); ctx.lineTo(-2.5, -rr); ctx.moveTo(2.5, -rr); ctx.lineTo(10, -rr); ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-    ctx.restore();
-
-    // 四周水墨青石围墙 + 内凹阴影
-    const wallFill = dark ? '#101216' : '#323840';
-    ctx.fillStyle = wallFill;
-    ctx.fillRect(0, 0, CW, padT);
-    ctx.fillRect(0, CH - padB, CW, padB);
-    ctx.fillRect(0, padT, padL, CH - padT - padB);
-    ctx.fillRect(CW - padR, padT, padR, CH - padT - padB);
-    // 宣纸内缘墨晕阴影
-    ctx.strokeStyle = dark ? 'rgba(0,0,0,0.5)' : 'rgba(16,18,22,0.28)';
-    ctx.lineWidth = 6;
-    ctx.strokeRect(padL + 3, padT + 3, CW - padL - padR - 6, CH - padT - padB - 6);
-    ctx.strokeStyle = dark ? '#5b6470' : '#c6bca6';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(padL, padT, CW - padL - padR, CH - padT - padB);
-
-    if (!dark) drawSeal(ctx, 10, CH - 27, 19, '阵', 0.8);
-    return cv;
-  }
-
-  function bakeIsoInkBg(W, H, dark) {
-    const CW = W * S, CH = H * S;
-    const cv = document.createElement('canvas');
-    cv.width = CW; cv.height = CH;
-    const ctx = cv.getContext('2d');
-    paintXuanBase(ctx, CW, CH, dark, 303);
-
-    const { ox, oy } = isoOrigin(W, H);
-    const P = (u, v, z = 0) => isoProj(ox, oy, u, v, z);
-    const uMin = 20, uMax = 184, vMin = -42, vMax = 42;
-
-    // 四周云海留白淡墨涡卷
-    ctx.save();
-    for (const [mx, my, rx, ry] of [[80, 62, 72, 24], [580, 270, 88, 28], [560, 58, 66, 20], [90, 290, 82, 24]]) {
-      const mg = ctx.createRadialGradient(mx, my, 4, mx, my, rx);
-      mg.addColorStop(0, dark ? 'rgba(160,175,190,0.14)' : 'rgba(46,56,66,0.11)');
-      mg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = mg;
-      ctx.beginPath(); ctx.ellipse(mx, my, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-
-    // 西南 & 东南悬崖厚石台（斧劈皴质感）
-    const cW = P(uMin, vMin, 0), cS = P(uMin, vMax, 0), cE = P(uMax, vMax, 0), cN = P(uMax, vMin, 0);
-    const drop = 36;
-    ctx.fillStyle = dark ? '#1a1e24' : '#4a525b';
+    // 2. 剑身（苍青玉锋 + 焦墨刃边）
+    ctx.fillStyle = giant ? 'rgba(176, 245, 252, 0.88)' : '#d8f6f9';
+    ctx.strokeStyle = giant ? C.qingDark : C.ink0;
+    ctx.lineWidth = giant ? 2.0 : 1.1;
     ctx.beginPath();
-    ctx.moveTo(cW.x, cW.y); ctx.lineTo(cS.x, cS.y); ctx.lineTo(cS.x, cS.y + drop); ctx.lineTo(cW.x, cW.y + drop);
-    ctx.closePath(); ctx.fill();
-    ctx.fillStyle = dark ? '#111419' : '#2a3037';
-    ctx.beginPath();
-    ctx.moveTo(cS.x, cS.y); ctx.lineTo(cE.x, cE.y); ctx.lineTo(cE.x, cE.y + drop); ctx.lineTo(cS.x, cS.y + drop);
-    ctx.closePath(); ctx.fill();
-    // 斧劈皴垂线墨笔
-    for (let t = 0.06; t < 0.96; t += 0.08) {
-      const a = P(uMin, vMin + (vMax - vMin) * t, 0);
-      taperedStroke(ctx, [[a.x, a.y + 1], [a.x - 1, a.y + 14], [a.x + 1, a.y + 28]], 3.2, 2.2, 0.4, C.ink0, 0.42);
-      const b = P(uMin + (uMax - uMin) * t, vMax, 0);
-      taperedStroke(ctx, [[b.x, b.y + 1], [b.x + 1, b.y + 15], [b.x - 1, b.y + 29]], 3, 2, 0.4, C.ink0, 0.5);
-    }
-
-    // 2:1 菱形青崖演武石台面
-    const floorGrad = ctx.createLinearGradient(cN.x, cN.y, cS.x, cS.y);
-    floorGrad.addColorStop(0, dark ? '#2d323b' : '#ddd4c1');
-    floorGrad.addColorStop(1, dark ? '#22262e' : '#eee7d6');
-    ctx.fillStyle = floorGrad;
-    ctx.beginPath();
-    ctx.moveTo(cN.x, cN.y); ctx.lineTo(cE.x, cE.y); ctx.lineTo(cS.x, cS.y); ctx.lineTo(cW.x, cW.y);
-    ctx.closePath(); ctx.fill();
-
-    // 台面淡墨菱形石砖线 + 中心剑阵菱形纹
-    ctx.save();
-    ctx.strokeStyle = dark ? 'rgba(175,188,200,0.16)' : 'rgba(34,40,46,0.16)';
-    ctx.lineWidth = 1.2;
-    for (let u = uMin + 18; u < uMax; u += 18) {
-      const p0 = P(u, vMin, 0), p1 = P(u, vMax, 0);
-      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-    }
-    for (let v = vMin + 18; v < vMax; v += 18) {
-      const p0 = P(uMin, v, 0), p1 = P(uMax, v, 0);
-      ctx.beginPath(); ctx.moveTo(p0.x, p0.y); ctx.lineTo(p1.x, p1.y); ctx.stroke();
-    }
-    // 剑阵纹
-    ctx.strokeStyle = dark ? 'rgba(90,143,160,0.4)' : 'rgba(44,88,104,0.34)';
-    ctx.lineWidth = 2.2;
-    const dm = [P(104 + 22, 0), P(104, 22), P(104 - 22, 0), P(104, -22)];
-    ctx.beginPath(); ctx.moveTo(dm[0].x, dm[0].y); dm.slice(1).forEach((q) => ctx.lineTo(q.x, q.y)); ctx.closePath(); ctx.stroke();
-    ctx.lineWidth = 1.3;
-    const dm2 = [P(104 + 11, 0), P(104, 11), P(104 - 11, 0), P(104, -11)];
-    ctx.beginPath(); ctx.moveTo(dm2[0].x, dm2[0].y); dm2.slice(1).forEach((q) => ctx.lineTo(q.x, q.y)); ctx.closePath(); ctx.stroke();
-    ctx.restore();
-
-    // 西北后左石垣（受光面）+ 「剑」字朱砂挂旗
-    const wallZ = 21;
-    const nw0 = P(uMin, vMin, 0), nw1 = P(uMax, vMin, 0), nw1t = P(uMax, vMin, wallZ), nw0t = P(uMin, vMin, wallZ);
-    ctx.fillStyle = dark ? '#2a3038' : '#737c84';
-    ctx.beginPath();
-    ctx.moveTo(nw0.x, nw0.y); ctx.lineTo(nw1.x, nw1.y); ctx.lineTo(nw1t.x, nw1t.y); ctx.lineTo(nw0t.x, nw0t.y);
-    ctx.closePath(); ctx.fill();
-    // 墙顶浓墨瓦沿
-    taperedStroke(ctx, [[nw0t.x, nw0t.y], [nw1t.x, nw1t.y]], 5, 5.5, 5, dark ? '#8a95a0' : C.ink1, 0.9);
-    // 墙身砖纹
-    ctx.strokeStyle = dark ? 'rgba(10,12,16,0.45)' : 'rgba(20,24,28,0.28)';
-    ctx.lineWidth = 1.2;
-    for (const z of [6, 12, 17]) {
-      const a = P(uMin, vMin, z), b = P(uMax, vMin, z);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    // 挂旗（朱砂旗面 + 宣纸白边 + 「剑」字）
-    const bf0 = P(86, vMin, 19), bf1 = P(102, vMin, 19), bf2 = P(102, vMin, 5), bf3 = P(94, vMin, 1), bf4 = P(86, vMin, 5);
-    ctx.fillStyle = C.red;
-    ctx.beginPath(); ctx.moveTo(bf0.x, bf0.y); ctx.lineTo(bf1.x, bf1.y); ctx.lineTo(bf2.x, bf2.y); ctx.lineTo(bf3.x, bf3.y); ctx.lineTo(bf4.x, bf4.y); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = C.ink0; ctx.lineWidth = 1.5; ctx.stroke();
-    ctx.fillStyle = C.paper0;
-    ctx.font = '900 13px "STKaiti","KaiTi","Noto Serif SC",serif';
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText('剑', (bf0.x + bf1.x) / 2, (bf0.y + bf2.y) / 2 + 2);
-
-    // 东北后右山岩墨壁（背光面，饕餮被击退撞击这面墙！）
-    const ne0 = P(uMax, vMin, 0), ne1 = P(uMax, vMax, 0), ne1t = P(uMax, vMax, wallZ), ne0t = P(uMax, vMin, wallZ);
-    ctx.fillStyle = dark ? '#181c22' : '#404850';
-    ctx.beginPath();
-    ctx.moveTo(ne0.x, ne0.y); ctx.lineTo(ne1.x, ne1.y); ctx.lineTo(ne1t.x, ne1t.y); ctx.lineTo(ne0t.x, ne0t.y);
-    ctx.closePath(); ctx.fill();
-    taperedStroke(ctx, [[ne0t.x, ne0t.y], [ne1t.x, ne1t.y]], 5, 5.5, 5, C.ink0, 0.9);
-    ctx.strokeStyle = 'rgba(10,12,16,0.42)';
-    ctx.lineWidth = 1.2;
-    for (const z of [6, 12, 17]) {
-      const a = P(uMax, vMin, z), b = P(uMax, vMax, z);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-    }
-    // 边缘墨线勾勒石台
-    taperedStroke(ctx, [[cW.x, cW.y], [cS.x, cS.y], [cE.x, cE.y]], 3, 3.5, 3, C.ink0, 0.78);
-    if (!dark) drawSeal(ctx, 16, CH - 28, 20, '剑', 0.78);
-    return cv;
-  }
-
-  // ---------------------------------------------------------------- Wuxia Swordsman (白衣斗笠侠客)
-  function drawSwordBlade(ctx, hx, hy, dx, dy, len, glow, flash) {
-    const px = -dy, py = dx;
-    const tipX = hx + dx * len, tipY = hy + dy * len;
-    // 朱红飘逸剑穗
-    const pomX = hx - dx * 7, pomY = hy - dy * 7;
-    if (!flash) {
-      taperedStroke(ctx, [
-        [pomX, pomY],
-        [pomX - dx * 5 - 4, pomY + 6],
-        [pomX - dx * 8 - 10, pomY + 12],
-      ], 3.2, 2.2, 0.5, C.red, 0.92);
-    }
-    // 剑格（护手）
-    ctx.save();
-    ctx.strokeStyle = flash ? '#ffffff' : C.ink0;
-    ctx.lineWidth = 3.2;
-    ctx.beginPath(); ctx.moveTo(hx - px * 6, hy - py * 6); ctx.lineTo(hx + px * 6, hy + py * 6); ctx.stroke();
-    // 剑身（寒光青锋）
-    if (glow && !flash) {
-      ctx.strokeStyle = 'rgba(90, 143, 160, 0.65)';
-      ctx.lineWidth = 7;
-      ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(tipX, tipY); ctx.stroke();
-    }
-    ctx.fillStyle = flash ? '#ffffff' : '#f7f9fa';
-    ctx.strokeStyle = flash ? C.red : C.ink0;
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.moveTo(hx - px * 2.4, hy - py * 2.4);
-    ctx.lineTo(hx + dx * (len - 8) - px * 1.8, hy + dy * (len - 8) - py * 1.8);
-    ctx.lineTo(tipX, tipY);
-    ctx.lineTo(hx + dx * (len - 8) + px * 1.8, hy + dy * (len - 8) + py * 1.8);
-    ctx.lineTo(hx + px * 2.4, hy + py * 2.4);
+    ctx.moveTo(hilt, -width * 0.58);
+    ctx.lineTo(tip - length * 0.22, -width * 0.44);
+    ctx.lineTo(tip, 0);
+    ctx.lineTo(tip - length * 0.22, width * 0.44);
+    ctx.lineTo(hilt, width * 0.58);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // 剑脊中线
-    if (!flash) {
-      ctx.strokeStyle = C.cyan;
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(hx + dx * 2, hy + dy * 2); ctx.lineTo(tipX - dx * 5, tipY - dy * 5); ctx.stroke();
-    }
-    ctx.restore();
-  }
 
-  function drawSwordsmanSide(ctx, x, y, st) {
-    const { pose, shear, angle, glow, flash, f } = st;
-    const lunge = pose === 'lunge' ? 1 : 0;
-    const wave = Math.sin(f * 0.14) * 3;
-    ctx.save();
-    ctx.translate(x, y);
-    if (shear) ctx.transform(1, 0, -shear * 0.06, 1, 0, 0);
-
-    const fillRobe = flash ? '#ffffff' : C.robe;
-    const fillInk = flash ? '#ffffff' : C.ink1;
-    const strokeCol = flash ? C.red : C.ink0;
-
-    // 随风飞扬的墨发 + 朱砂抹额双飘带（脑后 -x 侧）
-    const ribLen = 28 + lunge * 14;
-    taperedStroke(ctx, [
-      [-6, -46],
-      [-6 - ribLen * 0.55, -45 + wave * 0.8],
-      [-6 - ribLen, -40 + wave * 1.4],
-    ], 5.5, 4, 0.6, flash ? '#ffffff' : C.ink0, 0.92);
-    taperedStroke(ctx, [
-      [-5, -47],
-      [-5 - ribLen * 0.65, -50 - wave * 0.7],
-      [-5 - ribLen * 1.15, -44 + wave],
-    ], 3.2, 2.6, 0.5, flash ? '#ffffff' : C.red, 0.95);
-    taperedStroke(ctx, [
-      [-4, -44],
-      [-4 - ribLen * 0.5, -41 + wave],
-      [-4 - ribLen * 0.9, -34 + wave * 0.5],
-    ], 2.6, 2.0, 0.4, flash ? '#ffffff' : C.redHi, 0.88);
-
-    // 潇洒白衣下摆（后飘）
-    ctx.fillStyle = fillRobe;
-    ctx.strokeStyle = strokeCol;
-    ctx.lineWidth = 2.2;
+    // 3. 青金剑脊高光（巨剑附古金符纹刻节）
+    ctx.strokeStyle = giant ? C.goldHi : C.qingHi;
+    ctx.lineWidth = giant ? 2.4 : 1.3;
     ctx.beginPath();
-    ctx.moveTo(-8, -32);
-    ctx.lineTo(10, -32);
-    ctx.quadraticCurveTo(15 + lunge * 8, -14, 13 + lunge * 10, -3);
-    ctx.lineTo(-16 - lunge * 10, -4);
-    ctx.quadraticCurveTo(-18 - lunge * 8, -18, -8, -32);
-    ctx.closePath();
-    ctx.fill(); ctx.stroke();
-
-    // 苍青衣摆阴影与浓墨腰封
-    if (!flash) {
-      ctx.fillStyle = C.robeShade;
-      ctx.beginPath();
-      ctx.moveTo(-8, -22); ctx.lineTo(-15 - lunge * 9, -4); ctx.lineTo(-3, -4); ctx.closePath(); ctx.fill();
-    }
-    ctx.fillStyle = flash ? '#ffffff' : C.cyan;
-    ctx.fillRect(-9, -29, 19, 5);
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 1.6;
-    ctx.strokeRect(-9, -29, 19, 5);
-
-    // 步履墨靴
-    ctx.fillStyle = fillInk;
-    ctx.fillRect(-10 - lunge * 5, -5, 8, 5);
-    ctx.fillRect(4 + lunge * 7, -5, 9, 5);
-
-    // 上身白衣广袖 + 交领
-    ctx.fillStyle = fillRobe;
-    ctx.beginPath();
-    ctx.moveTo(-9, -42); ctx.lineTo(10, -42); ctx.lineTo(11, -28); ctx.lineTo(-10, -28); ctx.closePath();
-    ctx.fill(); ctx.stroke();
-    if (!flash) {
-      ctx.strokeStyle = C.cyan; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(-4, -41); ctx.lineTo(4, -30); ctx.moveTo(5, -41); ctx.lineTo(-1, -33); ctx.stroke();
-    }
-
-    // 头颅与压低的水墨竹斗笠
-    ctx.fillStyle = flash ? '#ffffff' : '#ede4d5';
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 1.8;
-    ctx.beginPath(); ctx.arc(1, -47, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    // 斗笠锥帽（标志性侠客轮廓）
-    ctx.fillStyle = flash ? '#ffffff' : C.ink2;
-    ctx.beginPath();
-    ctx.moveTo(-21, -48);
-    ctx.quadraticCurveTo(0, -61, 22, -48);
-    ctx.quadraticCurveTo(1, -44, -21, -48);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.2; ctx.stroke();
-    if (!flash) {
-      ctx.strokeStyle = '#c8bea8'; ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(-14, -49); ctx.quadraticCurveTo(0, -56, 15, -49); ctx.stroke();
-      // 斗笠顶结朱点
-      ctx.fillStyle = C.red; ctx.beginPath(); ctx.arc(0.5, -55.5, 2.2, 0, Math.PI * 2); ctx.fill();
-    }
-
-    // 执剑手与青锋长剑
-    const rad = angle * Math.PI / 180;
-    const dx = Math.cos(rad), dy = -Math.sin(rad);
-    const shx = 5, shy = -36;
-    const hx = shx + dx * 12, hy = shy + dy * 12;
-    // 广袖随剑臂挥出
-    taperedStroke(ctx, [[shx - 2, shy], [hx - dx * 2, hy - dy * 2]], 11, 9, 5, fillRobe, 0.95);
-    taperedStroke(ctx, [[shx - 2, shy + 4], [hx - dx * 2, hy - dy * 2 + 4]], 2.2, 2.0, 1.0, strokeCol, 0.9);
-    drawSwordBlade(ctx, hx, hy, dx, dy, 44, glow, flash);
-    ctx.restore();
-  }
-
-  function drawSwordsmanTopDown(ctx, x, y, st) {
-    const { pose, shear, angle, glow, flash, f } = st;
-    const lunge = pose === 'lunge' ? 1 : 0;
-    const wave = Math.sin(f * 0.16) * 4;
-    ctx.save();
-    ctx.translate(x, y);
-    const strokeCol = flash ? C.red : C.ink0;
-    const fillRobe = flash ? '#ffffff' : C.robe;
-
-    // 向西飘拂的浓墨披风尾 + 双朱砂长带
-    const tail = 30 + lunge * 12;
-    ctx.fillStyle = fillRobe;
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(-2, -14); ctx.quadraticCurveTo(-tail * 0.6, -16 + wave * 0.4, -tail, -10 + wave);
-    ctx.lineTo(-tail - 4, 8 + wave); ctx.quadraticCurveTo(-tail * 0.5, 16 + wave * 0.4, -2, 14);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    taperedStroke(ctx, [[-4, -5], [-tail * 0.65, -8 + wave * 0.6], [-tail * 1.25, -4 + wave * 1.2]], 3.6, 2.8, 0.5, flash ? '#ffffff' : C.red, 0.92);
-    taperedStroke(ctx, [[-4, 5], [-tail * 0.6, 8 + wave * 0.5], [-tail * 1.1, 11 + wave]], 3.0, 2.2, 0.5, flash ? '#ffffff' : C.ink0, 0.85);
-
-    // 南北展开的广袖双肩
-    ctx.fillStyle = fillRobe;
-    ctx.beginPath(); ctx.ellipse(2 + lunge * 3, 0, 12, 19, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-    // 水平面执剑挥斩
-    const rad = angle * Math.PI / 180;
-    const dx = Math.cos(rad), dy = -Math.sin(rad);
-    drawSwordBlade(ctx, 4 + dx * 15, dy * 15, dx, dy, 46, glow, flash);
-
-    // 头顶标志性俯视圆竹斗笠（放射竹篾纹 + 朱砂顶结）
-    const hx = 2 + lunge * 3 + (shear || 0);
-    ctx.fillStyle = flash ? '#ffffff' : C.ink2;
-    ctx.beginPath(); ctx.arc(hx, 0, 14.5, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.4; ctx.stroke();
-    if (!flash) {
-      ctx.strokeStyle = 'rgba(220, 210, 190, 0.45)';
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 10; i++) {
-        const a = (i / 10) * Math.PI * 2;
-        ctx.beginPath(); ctx.moveTo(hx, 0); ctx.lineTo(hx + Math.cos(a) * 13.5, Math.sin(a) * 13.5); ctx.stroke();
-      }
-      ctx.beginPath(); ctx.arc(hx, 0, 8, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = C.red;
-      ctx.beginPath(); ctx.arc(hx, 0, 2.8, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  function drawSwordsmanIso(ctx, x, y, st) {
-    // 3/4 背侧朝东北的青崖剑客
-    const { pose, shear, angle, glow, flash, f } = st;
-    const lunge = pose === 'lunge' ? 1 : 0;
-    const wave = Math.sin(f * 0.14) * 3;
-    ctx.save();
-    ctx.translate(x, y);
-    const strokeCol = flash ? C.red : C.ink0;
-    const fillRobe = flash ? '#ffffff' : C.robe;
-
-    // 2:1 错位步履
-    ctx.fillStyle = flash ? '#ffffff' : C.ink1;
-    ctx.fillRect(-13 - lunge * 4, -3, 8, 4);
-    ctx.fillRect(6 + lunge * 6, -9 - lunge * 3, 8, 4);
-
-    // 向西南飘逸的长衫后摆与朱砂丝带
-    ctx.fillStyle = fillRobe;
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-7, -38); ctx.lineTo(10, -40);
-    ctx.quadraticCurveTo(15 + lunge * 6, -22, 12 + lunge * 8, -8);
-    ctx.lineTo(-16 - lunge * 8, -2);
-    ctx.quadraticCurveTo(-20 - lunge * 6, -18, -7, -38);
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    if (!flash) {
-      ctx.fillStyle = C.cyan;
-      ctx.beginPath(); ctx.moveTo(-8, -28); ctx.lineTo(11, -31); ctx.lineTo(10, -25); ctx.lineTo(-9, -22); ctx.closePath(); ctx.fill();
-    }
-    // 西南飘带与墨发
-    taperedStroke(ctx, [[-3, -46], [-18, -40 + wave], [-34 - lunge * 8, -30 + wave * 1.4]], 4.2, 3, 0.5, flash ? '#ffffff' : C.red, 0.94);
-    taperedStroke(ctx, [[-5, -45], [-16, -34 + wave * 0.6], [-28 - lunge * 6, -24 + wave]], 5, 3.8, 0.6, flash ? '#ffffff' : C.ink0, 0.88);
-
-    // 东北向透视青锋剑
-    const rad = angle * Math.PI / 180;
-    const dx = Math.cos(rad) * 0.92, dy = -Math.sin(rad) * 0.58 - Math.cos(rad) * 0.32;
-    const nlen = Math.hypot(dx, dy) || 1;
-    drawSwordBlade(ctx, 9 + (dx / nlen) * 10, -34 + (dy / nlen) * 10, dx / nlen, dy / nlen, 42, glow, flash);
-
-    // 斜戴水墨斗笠（略露顶面竹纹）
-    ctx.fillStyle = flash ? '#ffffff' : C.ink2;
-    ctx.beginPath();
-    ctx.ellipse(1 + (shear || 0), -50, 18, 9, -0.18, 0, Math.PI * 2);
-    ctx.fill(); ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.2; ctx.stroke();
-    if (!flash) {
-      ctx.strokeStyle = 'rgba(225,216,196,0.45)'; ctx.lineWidth = 1;
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
-        ctx.beginPath(); ctx.moveTo(1, -53); ctx.lineTo(1 + Math.cos(a) * 16, -50 + Math.sin(a) * 8); ctx.stroke();
-      }
-      ctx.fillStyle = C.red; ctx.beginPath(); ctx.arc(1, -53.5, 2.4, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  // ---------------------------------------------------------------- Shan Hai Jing Beast: 饕餮 (Taotie)
-  function drawTaotieSide(ctx, x, y, st) {
-    const { sx, sy, lean, hurt, walk, raise, punch, flash, f } = st;
-    const step = walk ? (Math.floor(walk / 6) % 2 ? 3 : -3) : 0;
-    const bx = lean * 1.1, by = -20 - 30 * sy;
-    ctx.save();
-    ctx.translate(x, y);
-
-    const bodyCol = flash ? '#faf6ed' : C.ink1;
-    const strokeCol = flash ? C.ink0 : C.ink0;
-
-    // 妖气墨烟环绕（反扑蓄力时混入朱砂血气）
-    if (!flash) {
-      for (let i = 0; i < 4; i++) {
-        const a = f * 0.08 + i * 1.6;
-        const mx = bx + Math.cos(a) * 34 * sx, my = by + Math.sin(a * 1.3) * 20;
-        inkBlob(ctx, mx, my, 7 + (raise ? 5 : 0), raise ? C.redDark : C.ink2, raise ? 0.32 : 0.16);
-      }
-    }
-
-    // 粗壮兽腿（弧形兽股 + 利爪脚掌，拒绝方块腿）
-    const drawLeg = (lx, lift) => {
-      ctx.fillStyle = bodyCol; ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(lx - 6, -24 + lift);
-      ctx.quadraticCurveTo(lx - 10, -12 + lift, lx - 8, -2 + lift);
-      ctx.lineTo(lx + 8, -2 + lift);
-      ctx.quadraticCurveTo(lx + 10, -12 + lift, lx + 7, -24 + lift);
-      ctx.closePath();
-      ctx.fill(); ctx.stroke();
-      for (const co of [-7, -2, 3]) {
-        taperedStroke(ctx, [[lx + co, -2 + lift], [lx + co - 5, 0 + lift]], 3.2, 2, 0.4, flash ? C.ink0 : '#e6decb', 1);
-      }
-    };
-    drawLeg(-18, step > 0 ? -3 : 0);
-    drawLeg(16, step < 0 ? -3 : 0);
-
-    // 背脊狂草飞白鬃毛（向右上怒张的锋利墨刺）
-    for (let i = 0; i < 9; i++) {
-      const t = i / 8;
-      const mx = bx - 8 + t * 38 * sx, my = by - 26 * sy + t * 28 * sy;
-      const flutter = Math.sin(f * 0.2 + i) * 3;
-      taperedStroke(ctx, [
-        [mx, my],
-        [mx + 12 + t * 8, my - 10 + flutter],
-        [mx + 22 + t * 10, my - 15 + flutter * 1.3],
-      ], 6.5, 4, 0.5, flash ? '#faf6ed' : (i % 2 ? C.ink0 : C.ink2), 0.92);
-    }
-
-    // 庞大焦墨兽躯
-    ctx.fillStyle = bodyCol;
-    ctx.beginPath();
-    ctx.ellipse(bx, by, 36 * sx, 31 * sy, -0.08, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.8; ctx.stroke();
-
-    // 青铜饕餮兽面纹腹胸（「目在腋下」山海经意象）
-    ctx.fillStyle = flash ? '#e8dfc8' : C.bronze;
-    ctx.beginPath();
-    ctx.ellipse(bx - 6, by + 6 * sy, 21 * sx, 17 * sy, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = flash ? C.ink0 : C.gold;
-    ctx.lineWidth = 2;
+    ctx.moveTo(hilt + 2, 0);
+    ctx.lineTo(tip - 4, 0);
     ctx.stroke();
-    // 对称古饕餮纹眼与云雷卷纹
-    ctx.strokeStyle = flash ? C.ink1 : C.gold;
-    ctx.lineWidth = 1.8;
+    if (giant) {
+      ctx.strokeStyle = 'rgba(207, 166, 78, 0.85)';
+      ctx.lineWidth = 1.3;
+      for (let k = 1; k <= 4; k++) {
+        const rx = lerp(hilt + 10, tip - length * 0.28, k / 5);
+        ctx.beginPath();
+        ctx.moveTo(rx - 3, -width * 0.26);
+        ctx.lineTo(rx + 2, 0);
+        ctx.lineTo(rx - 3, width * 0.26);
+        ctx.stroke();
+      }
+    }
+
+    // 4. 古青金云纹剑格（护手）与剑柄
+    ctx.strokeStyle = C.gold;
+    ctx.lineWidth = giant ? 3.4 : 2.1;
     ctx.beginPath();
-    ctx.arc(bx - 13, by + 3 * sy, 4, 0, Math.PI * 2);
-    ctx.arc(bx + 1, by + 3 * sy, 4, 0, Math.PI * 2);
-    ctx.moveTo(bx - 19, by + 11 * sy); ctx.quadraticCurveTo(bx - 6, by + 16 * sy, bx + 7, by + 11 * sy);
+    ctx.moveTo(hilt, -width * 1.55);
+    ctx.lineTo(hilt + 3, 0);
+    ctx.lineTo(hilt, width * 1.55);
     ctx.stroke();
-    if (!flash) {
-      ctx.fillStyle = C.redHi;
-      ctx.beginPath(); ctx.arc(bx - 13, by + 3 * sy, 1.8, 0, Math.PI * 2); ctx.arc(bx + 1, by + 3 * sy, 1.8, 0, Math.PI * 2); ctx.fill();
-    }
 
-    // 饕餮兽首（盘曲双巨角 + 虎齿獠牙 + 猩红凶目）
-    const hx = bx - 18 + lean * 2.2, hy = by - 30 * sy - 6;
-    // 盘曲双巨角（青铜骨白）
-    taperedStroke(ctx, [[hx - 6, hy - 10], [hx - 22, hy - 28], [hx - 14, hy - 42]], 9, 6, 1, flash ? '#ffffff' : '#dfd6c2', 1);
-    taperedStroke(ctx, [[hx + 8, hy - 12], [hx + 24, hy - 30], [hx + 16, hy - 44]], 9, 6, 1, flash ? '#ffffff' : '#dfd6c2', 1);
-    if (!flash) {
-      taperedStroke(ctx, [[hx - 6, hy - 10], [hx - 22, hy - 28], [hx - 14, hy - 42]], 2, 1.5, 0.5, C.ink0, 0.65);
-      taperedStroke(ctx, [[hx + 8, hy - 12], [hx + 24, hy - 30], [hx + 16, hy - 44]], 2, 1.5, 0.5, C.ink0, 0.65);
-    }
-    ctx.fillStyle = bodyCol;
-    ctx.beginPath(); ctx.ellipse(hx, hy, 20, 16, -0.1, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.4; ctx.stroke();
-    // 凶目与森白虎齿
-    if (hurt) {
-      ctx.strokeStyle = flash ? C.ink0 : '#ffffff'; ctx.lineWidth = 2.4;
-      ctx.beginPath(); ctx.moveTo(hx - 15, hy - 5); ctx.lineTo(hx - 6, hy - 1); ctx.stroke();
-    } else {
-      ctx.fillStyle = flash ? C.ink0 : C.redHi;
-      ctx.beginPath(); ctx.ellipse(hx - 11, hy - 3, 4.5, 2.6, -0.2, 0, Math.PI * 2); ctx.fill();
-      if (!flash) {
-        ctx.fillStyle = '#ffcd75';
-        ctx.beginPath(); ctx.arc(hx - 12, hy - 3, 1.5, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-    // 獠牙
-    ctx.fillStyle = flash ? C.ink0 : '#f4eee1';
-    for (const tx of [-16, -10, -4]) {
-      ctx.beginPath(); ctx.moveTo(hx + tx, hy + 7); ctx.lineTo(hx + tx + 2.5, hy + 14); ctx.lineTo(hx + tx + 5, hy + 7); ctx.closePath(); ctx.fill();
-    }
+    ctx.strokeStyle = C.ink1;
+    ctx.lineWidth = giant ? 3.2 : 2.0;
+    ctx.beginPath();
+    ctx.moveTo(hilt, 0);
+    ctx.lineTo(hilt - length * 0.24, 0);
+    ctx.stroke();
 
-    // 巨爪前肢（反扑挥爪 + 黑红抓痕弧）
-    const ax = bx - 34 * sx + lean + raise * 12 - punch * 26;
-    const ay = by + 18 * sy - raise * 36 - punch * 14;
-    taperedStroke(ctx, [[bx - 22 * sx, by - 4], [ax + 8, ay + 4], [ax - 4, ay]], 18, 16, 13, bodyCol, 1);
-    // 三根锋利骨爪
-    for (const cyOff of [-6, 0, 6]) {
-      taperedStroke(ctx, [[ax - 4, ay + cyOff], [ax - 15 - punch * 8, ay + cyOff + 3]], 4, 2.4, 0.4, flash ? C.ink0 : '#eae2d0', 1);
-    }
-    if (punch > 0.35 && !flash) {
-      for (const off of [-10, 0, 10]) {
-        taperedStroke(ctx, [[ax + 24, ay - 22 + off], [ax - 12, ay + off], [ax - 30, ay + 18 + off]], 2, 5, 0.5, off === 0 ? C.red : C.ink0, punch * 0.85);
-      }
-    }
+    ctx.fillStyle = C.goldHi;
+    ctx.beginPath();
+    ctx.arc(hilt - length * 0.24, 0, giant ? 3.4 : 1.9, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.restore();
   }
 
-  function drawTaotieTopDown(ctx, x, y, st) {
-    const { sx, sy, lean, hurt, walk, raise, punch, flash, f } = st;
-    const step = walk ? (Math.floor(walk / 6) % 2 ? 4 : -4) : 0;
-    const bx = lean * 1.2;
-    const bodyCol = flash ? '#faf6ed' : C.ink1;
-    const strokeCol = C.ink0;
-    ctx.save();
-    ctx.translate(x, y);
-
-    // 南北双巨爪（南侧前爪反扑向西猛挥）
-    taperedStroke(ctx, [[bx - 4, -26 * sy], [bx - 16 + step, -32 * sy]], 14, 12, 9, bodyCol, 1);
-    const rx = bx - 8 + raise * 14 - punch * 30;
-    const ry = 28 * sy - punch * 14;
-    taperedStroke(ctx, [[bx - 2, 24 * sy], [rx + 6, ry], [rx - 8, ry - 2]], 15, 13, 10, bodyCol, 1);
-    for (const o of [-5, 0, 5]) taperedStroke(ctx, [[rx - 8, ry + o], [rx - 19 - punch * 6, ry + o]], 3.5, 2, 0.4, flash ? C.ink0 : '#eae2d0', 1);
-    if (punch > 0.35 && !flash) {
-      for (const o of [-9, 0, 9]) taperedStroke(ctx, [[rx + 18, ry + 18 + o], [rx - 14, ry + o], [rx - 34, ry - 14 + o]], 2, 4.5, 0.5, o === 0 ? C.red : C.ink0, punch * 0.85);
-    }
-
-    // 放射飞白背鬃
-    for (let i = 0; i < 10; i++) {
-      const ang = -1.2 + (i / 9) * 2.4;
-      const fl = Math.sin(f * 0.22 + i) * 3;
-      const x0 = bx + Math.cos(ang) * 22 * sx, y0 = Math.sin(ang) * 28 * sy;
-      taperedStroke(ctx, [[x0, y0], [x0 + Math.cos(ang) * 16 + fl, y0 + Math.sin(ang) * 16]], 6, 3.5, 0.5, flash ? '#faf6ed' : C.ink0, 0.9);
-    }
-
-    // 焦墨巨背 + 青铜饕餮纹脊甲
-    ctx.fillStyle = bodyCol; ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.ellipse(bx, 0, 28 * sx, 33 * sy, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = flash ? '#e8dfc8' : C.bronze;
-    ctx.beginPath(); ctx.ellipse(bx + 6 * sx, 0, 16 * sx, 21 * sy, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = flash ? C.ink0 : C.gold; ctx.lineWidth = 1.8; ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(bx + 6 * sx, -14 * sy); ctx.lineTo(bx + 6 * sx, 14 * sy); ctx.stroke();
-
-    // 西侧兽首 + 盘曲双巨角 + 赤目
-    const hx = bx - 22 * sx + lean, hy = 0;
-    taperedStroke(ctx, [[hx - 2, -10], [hx - 18, -26], [hx - 26, -18]], 8, 5.5, 1, flash ? '#ffffff' : '#dfd6c2', 1);
-    taperedStroke(ctx, [[hx - 2, 10], [hx - 18, 26], [hx - 26, 18]], 8, 5.5, 1, flash ? '#ffffff' : '#dfd6c2', 1);
-    ctx.fillStyle = bodyCol; ctx.strokeStyle = strokeCol; ctx.lineWidth = 2.2;
-    ctx.beginPath(); ctx.ellipse(hx, hy, 15, 16, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    if (!hurt) {
-      ctx.fillStyle = flash ? C.ink0 : C.redHi;
-      ctx.beginPath(); ctx.arc(hx - 10, -6, 3.2, 0, Math.PI * 2); ctx.arc(hx - 10, 6, 3.2, 0, Math.PI * 2); ctx.fill();
-    } else {
-      ctx.strokeStyle = flash ? C.ink0 : '#ffffff'; ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(hx - 12, -8); ctx.lineTo(hx - 6, -4); ctx.moveTo(hx - 12, 8); ctx.lineTo(hx - 6, 4); ctx.stroke();
-    }
-    ctx.restore();
+  // 绘制 12 节点平滑青金灵气丝带（护体四灵剑实时尾迹）
+  function drawQiRibbon(ctx, trail, alpha = 1, widthScale = 1) {
+    const n = trail.length;
+    if (n < 2 || alpha <= 0.01) return;
+    // 外层苍青灵气带 + 内层金白灵丝（两次多边形填充，极速且丝滑）
+    const pts = [];
+    for (let i = 0; i < n; i++) pts.push([trail[i].x, trail[i].y]);
+    taperedStroke(ctx, pts, 5.8 * widthScale, 3.6 * widthScale, 0.4, C.qing, alpha * 0.56);
+    taperedStroke(ctx, pts, 2.6 * widthScale, 1.6 * widthScale, 0.2, C.goldHi, alpha * 0.86);
   }
 
-  function drawTaotieIso(ctx, x, y, st) {
-    // 复用侧视丰富饕餮细节，略作 3/4 东北俯瞰透视偏移与西南向爪痕
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.transform(1, 0.08, -0.06, 0.96, 0, 0);
-    drawTaotieSide(ctx, 0, 0, st);
-    ctx.restore();
-  }
+  // 绘制 14 帧丝滑渐隐飞白剑罡（多层水墨飞白 + 青金月牙剑罡 + 巨剑虚影）
+  function drawSilkSwordQi(ctx, sl, isIso) {
+    const p = clamp(sl.age / sl.maxAge, 0, 1);
+    const fade = Math.pow(1 - p, 1.38);
+    if (fade <= 0.01) return;
 
-  // ---------------------------------------------------------------- Calligraphic Sword Arc (飞白水墨剑气拖尾)
-  function drawInkSwordArc(ctx, cx, cy, rIn, rOut, aFromDeg, aToDeg, alpha, tier, isIso) {
-    const span = Math.abs(aToDeg - aFromDeg);
-    if (span < 2) return;
+    const expand = 1 + easeOut(p) * 0.20;
+    const rOut = sl.rOut * expand;
+    const bandW = (sl.tier === 'finisher' ? 30 : sl.tier === 'heavy' ? 26 : 16) * (1 - p * 0.36);
+    const rIn = Math.max(18, rOut - bandW);
+    const aFrom = sl.aFrom;
+    const aTo = sl.aTo;
+    const span = Math.abs(aTo - aFrom);
+    if (span < 3) return;
+
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(sl.cx, sl.cy);
     if (isIso) {
       ctx.rotate(-26.5 * Math.PI / 180);
-      ctx.scale(1, 0.55);
+      ctx.scale(1, 0.56);
     }
-    // Canvas arc 顺时针为正，数学角 (0=右, +90=上) 取负
-    const startRad = -aFromDeg * Math.PI / 180;
-    const endRad = -aToDeg * Math.PI / 180;
+
+    const startRad = -aFrom * Math.PI / 180;
+    const endRad = -aTo * Math.PI / 180;
+    // 随时间推移，尾端逐步收卷消散，形成丝滑流逝感
+    const tailTrim = p * 0.36;
+    const effStart = startRad + (endRad - startRad) * tailTrim;
     const steps = 22;
     const rMid = (rIn + rOut) * 0.5;
-    const thick = (rOut - rIn) * (tier === 'finisher' ? 1.15 : 1.0);
+    const thick = bandW;
 
-    const sampleArc = (radius) => {
+    const sampleArc = (radius, t0 = 0, t1 = 1) => {
       const pts = [];
       for (let i = 0; i <= steps; i++) {
-        const t = i / steps;
-        const a = startRad + (endRad - startRad) * t;
+        const u = t0 + (t1 - t0) * (i / steps);
+        const a = effStart + (endRad - effStart) * u;
         pts.push([Math.cos(a) * radius, Math.sin(a) * radius]);
       }
       return pts;
     };
 
-    // 1. 苍青水墨晕染外带
-    taperedStroke(ctx, sampleArc(rMid), 2, thick * 1.15, thick * 0.9, C.cyan, alpha * 0.34);
-    // 2. 焦墨主弧锋（起笔细、中后段厚重有力、刃尖收锋）
-    taperedStroke(ctx, sampleArc(rMid + thick * 0.06), 1.5, thick * 0.72, thick * 0.52, C.ink0, alpha * 0.92);
-    // 3. 多道「飞白」干笔断续丝线
+    // 1. 苍青水墨广域晕染底带（通透不糊人）
+    taperedStroke(ctx, sampleArc(rMid), 1.5, thick * 1.12, 2.0, C.qing, fade * 0.30);
+    // 2. 焦墨狂草主剑弧（纤锐有力）
+    taperedStroke(ctx, sampleArc(rMid + thick * 0.06, 0.04, 1), 1.2, thick * 0.48, 1.4, C.ink0, fade * 0.70);
+    // 3. 青金灵气月牙主锋
+    taperedStroke(ctx, sampleArc(rOut - thick * 0.14, 0.06, 1), 1.0, thick * 0.38, 1.2, C.qingHi, fade * 0.86);
+    // 4. 多道「飞白」干笔断续丝线（随消散拉长间隙）
     ctx.save();
-    ctx.strokeStyle = C.paper0;
-    ctx.globalAlpha = alpha * 0.75;
+    ctx.strokeStyle = C.qingCore;
+    ctx.globalAlpha = fade * 0.82;
     ctx.lineCap = 'round';
-    for (const [ratio, lw, dash] of [[0.84, 2.2, [14, 7]], [0.64, 1.5, [10, 9]], [0.46, 1.1, [8, 12]]]) {
-      ctx.lineWidth = lw;
-      ctx.setLineDash(dash);
-      const rr = rIn + (rOut - rIn) * ratio;
+    const gapBoost = p * 12;
+    const antiCCW = endRad < effStart;
+    for (const [ratio, lw, d0, d1] of [
+      [0.88, 2.2 * (1 - p * 0.4), 16, 7 + gapBoost],
+      [0.64, 1.5 * (1 - p * 0.35), 11, 9 + gapBoost * 1.1],
+      [0.38, 1.1 * (1 - p * 0.3), 8, 12 + gapBoost * 1.2],
+    ]) {
+      ctx.lineWidth = Math.max(0.6, lw);
+      ctx.setLineDash([d0, d1]);
       ctx.beginPath();
-      ctx.arc(0, 0, rr, startRad + (endRad - startRad) * 0.14, endRad, endRad < startRad);
+      ctx.arc(0, 0, rIn + (rOut - rIn) * ratio, effStart + (endRad - effStart) * 0.10, endRad, antiCCW);
       ctx.stroke();
     }
     ctx.setLineDash([]);
     ctx.restore();
 
-    // 4. 锋利留白剑脊高光线
-    taperedStroke(ctx, sampleArc(rOut - 1.5), 0.5, 3.6, 2.4, '#fbf9f2', alpha * 0.96);
+    // 5. 锋利金白剑脊高光线
+    taperedStroke(ctx, sampleArc(rOut - 1.2, 0.10, 1), 0.5, 3.6 * (1 - p * 0.45), 1.2, C.goldHi, fade * 0.96);
 
-    // 5. 重击/终结技叠加朱砂红破煞剑丝
-    if (tier !== 'light') {
-      taperedStroke(ctx, sampleArc(rIn + (rOut - rIn) * 0.74), 0.6, tier === 'finisher' ? 4.8 : 2.8, 1.8, C.redHi, alpha * 0.92);
+    // 6. 重击/终结技叠入暗金破煞丝
+    if (sl.tier !== 'light') {
+      taperedStroke(ctx, sampleArc(rIn + (rOut - rIn) * 0.74, 0.10, 1), 0.6, (sl.tier === 'finisher' ? 3.8 : 2.6) * (1 - p * 0.4), 1.0, C.gold, fade * 0.90);
     }
-    // 6. 尾端飞溅墨珠
-    for (let k = 0; k < 5; k++) {
-      const t = 0.25 + k * 0.16;
-      const a = startRad + (endRad - startRad) * t;
-      const rr = rOut + 3 + (k % 2) * 5;
-      inkBlob(ctx, Math.cos(a) * rr, Math.sin(a) * rr, 1.5 + (k % 3) * 0.7, k === 4 && tier !== 'light' ? C.red : C.ink1, alpha * 0.75);
+
+    // 7. 重击 / 终结技：凝结半透明青金巨剑虚影劈落（置于飞白剑罡上层，晶莹通透）
+    if (sl.tier === 'heavy' || sl.tier === 'finisher') {
+      const bladeP = clamp(sl.age / 13, 0, 1);
+      const bladeAlpha = Math.pow(1 - bladeP, 1.15) * (sl.tier === 'finisher' ? 0.82 : 0.76);
+      if (bladeAlpha > 0.02) {
+        const swingProg = easeOut(clamp(sl.age / 3.5, 0, 1));
+        const curRad = startRad + (endRad - startRad) * (0.34 + swingProg * 0.52);
+        const bLen = sl.tier === 'finisher' ? 168 : 142;
+        const bW = sl.tier === 'finisher' ? 16 : 13;
+        drawSpiritSword(
+          ctx,
+          Math.cos(curRad) * (bLen * 0.48),
+          Math.sin(curRad) * (bLen * 0.48),
+          curRad,
+          bLen,
+          bW,
+          bladeAlpha,
+          true
+        );
+      }
+    }
+
+    ctx.restore();
+  }
+
+  // 绘制饕餮反扑黑红煞气漩涡
+  function drawTaotieVortex(ctx, cx, cy, intensity, time, isIso) {
+    if (intensity <= 0.02) return;
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (isIso) ctx.scale(1, 0.78);
+    const arms = 6;
+    for (let i = 0; i < arms; i++) {
+      const baseA = time * 0.19 + (i / arms) * Math.PI * 2;
+      const pts = [];
+      const maxR = 26 + intensity * 46;
+      for (let k = 0; k <= 7; k++) {
+        const t = k / 7;
+        const r = maxR * (1 - t * 0.78);
+        const a = baseA + t * 1.45;
+        pts.push([Math.cos(a) * r, Math.sin(a) * r * 0.85]);
+      }
+      taperedStroke(ctx, pts, 1.4, 5.2 * intensity, 0.8, i % 2 === 0 ? C.ink0 : C.redDark, intensity * 0.72);
+      if (i % 2 === 1) {
+        taperedStroke(ctx, pts, 0.6, 2.2 * intensity, 0.3, C.redHi, intensity * 0.82);
+      }
+    }
+    // 中心煞气暗核
+    inkBlob(ctx, 0, 0, 14 + intensity * 14, C.redDark, intensity * 0.34);
+    ctx.restore();
+  }
+
+  // 绘制饕餮裂空三道黑红水墨妖爪痕（14 帧丝滑消散）
+  function drawClawMarks(ctx, cm) {
+    const p = clamp(cm.age / cm.maxAge, 0, 1);
+    const fade = Math.pow(1 - p, 1.25);
+    if (fade <= 0.01) return;
+    const grow = easeOut(clamp(cm.age / 3.0, 0, 1));
+    ctx.save();
+    ctx.translate(cm.x, cm.y);
+    ctx.rotate(cm.angle);
+    for (let i = -1; i <= 1; i++) {
+      const oy = i * 19;
+      const len = (82 - Math.abs(i) * 10) * grow * (1 + p * 0.16);
+      const pts = [
+        [-len * 0.58, oy - 11],
+        [-len * 0.15, oy - 3],
+        [len * 0.25, oy + 3],
+        [len * 0.66, oy + 12],
+      ];
+      taperedStroke(ctx, pts, 1.8, 12.5 * (1 - p * 0.42), 0.8, C.ink0, fade * 0.94);
+      taperedStroke(ctx, pts, 1.2, 6.8 * (1 - p * 0.38), 0.5, C.redHi, fade * 0.95);
+      if (p < 0.52) {
+        taperedStroke(ctx, pts, 0.5, 2.8, 0.2, '#fff0e0', (1 - p / 0.52) * 0.92);
+      }
     }
     ctx.restore();
+  }
+
+  // ---------------------------------------------------------------- Per-Arena Continuous State (WeakMap)
+  function createInkState() {
+    const spiritSwords = [];
+    for (let i = 0; i < 4; i++) {
+      spiritSwords.push({
+        idx: i,
+        x: 0, y: 0, ang: 0, depth: 0,
+        trail: [],
+        dartActive: false,
+        dartAge: 0,
+        dartMax: 14,
+        dartStart: { x: 0, y: 0 },
+        dartTarget: { x: 0, y: 0 },
+        dartCtrl: { x: 0, y: 0 },
+      });
+    }
+    return {
+      lastRealFrame: -1,
+      time: 0,
+      heroPhase: 0,
+      taotiePhase: 0,
+      heroSt: 0,
+      heroStv: 0,
+      lastKHurt: 0,
+      lastAttackRef: null,
+      lastAttackPhase: null,
+      lastFinisherHit: -1,
+      lastEnemyAtkRef: null,
+      lastEnemyAtkPhase: null,
+      nextDartIdx: 0,
+      spiritSwords,
+      ghosts: [],
+      slashes: [],
+      pierces: [],
+      clawMarks: [],
+      finisherSwords: [],
+      inkMotes: [],
+      ringAngle: 0,
+      sealAge: -1,
+    };
   }
 
   // ---------------------------------------------------------------- InkRenderer
   class InkRenderer {
     constructor() {
-      this.bgCache = new Map();
+      this.states = new WeakMap();
+      this.assets = ASSETS;
     }
 
-    getBg(view, W, H, dark) {
-      const key = `${view}:${W}x${H}:${dark ? 1 : 0}`;
-      if (this.bgCache.has(key)) return this.bgCache.get(key);
-      let cv;
-      if (view === 'topdown') cv = bakeTopDownInkBg(W, H, dark);
-      else if (view === 'iso') cv = bakeIsoInkBg(W, H, dark);
-      else cv = bakeSideInkBg(W, H, dark);
-      this.bgCache.set(key, cv);
-      return cv;
+    getState(sim) {
+      let st = this.states.get(sim);
+      if (!st) {
+        st = createInkState();
+        this.states.set(sim, st);
+      }
+      return st;
     }
 
-    computeStates(sim) {
-      const e = sim.enemy, fx = sim.fx, ET = global.HitFeel.ENEMY_ATTACK || { windup: 12, strike: 4, recover: 16 };
+    // 计算当前帧三视角下的角色屏幕锚点坐标（统一供状态更新与渲染共用）
+    computeAnchors(sim) {
+      const e = sim.enemy;
+      const kx = sim.knightX();
+      const ex = e.x + sim.enemyAtkDx();
+      if (sim.view === 'side') {
+        const fy = sim.floorY * S;
+        return {
+          heroG: { x: kx * S, y: fy },
+          heroA: { x: kx * S, y: fy - sim.kH * S },
+          heroCore: { x: kx * S, y: fy - sim.kH * S - 58 },
+          taotieG: { x: ex * S, y: fy },
+          taotieA: { x: ex * S, y: fy - e.h * S },
+          taotieCore: { x: ex * S - 10, y: fy - e.h * S - 64 },
+        };
+      }
+      if (sim.view === 'topdown') {
+        const cy = Math.round(sim.H * 0.52) * S;
+        const ky = cy - sim.kH * 0.42 * S;
+        const ey = cy - e.h * 0.42 * S;
+        return {
+          heroG: { x: kx * S, y: cy + 6 },
+          heroA: { x: kx * S, y: ky },
+          heroCore: { x: kx * S, y: ky },
+          taotieG: { x: ex * S, y: cy + 6 },
+          taotieA: { x: ex * S, y: ey },
+          taotieCore: { x: ex * S - 8, y: ey },
+        };
+      }
+      // iso 2:1 严格对齐公式
+      const { ox, oy } = isoOrigin(sim.W, sim.H);
+      const kpG = isoProj(ox, oy, kx, 0, 0);
+      const epG = isoProj(ox, oy, ex, 0, 0);
+      const kpA = isoProj(ox, oy, kx, 0, sim.kH);
+      const epA = isoProj(ox, oy, ex, 0, e.h);
+      return {
+        ox, oy,
+        heroG: kpG,
+        heroA: kpA,
+        heroCore: { x: kpA.x, y: kpA.y - 52 },
+        taotieG: epG,
+        taotieA: epA,
+        taotieCore: { x: epA.x - 8, y: epA.y - 58 },
+      };
+    }
+
+    computePoseStates(sim) {
+      const e = sim.enemy, fx = sim.fx;
+      const ET = (global.HitFeel && global.HitFeel.ENEMY_ATTACK) || { windup: 12, strike: 4, recover: 16 };
       const shakeOn = sim.hitstop > 0 && fx.hitstop ? (sim.realFrame % 2 ? 1 : -1) : 0;
       const jitter = sim.stopTarget === 'enemy' ? shakeOn * S : 0;
       const kJitter = sim.stopTarget === 'player' ? shakeOn * S : 0;
@@ -939,79 +709,567 @@
       const EA = sim.enemyAtk;
       if (EA) {
         if (EA.phase === 'windup') { const p = easeOut(EA.t / ET.windup); raise = p; lean = 2 * p; }
-        else if (EA.phase === 'strike') { punch = 1; lean = -3; }
+        else if (EA.phase === 'strike') { punch = 1; lean = -3.2; }
         else { const p = EA.t / ET.recover; punch = p < 0.35 ? 1 : 1 - easeInOut((p - 0.35) / 0.65); lean = -3 * punch; }
       }
       const a = sim.attack;
       let pose = sim.kWalk && Math.floor(sim.simFrame / 6) % 2 ? 'lunge' : 'stand', shear = 0;
       if (a) {
         if (a.phase === 'windup') shear = -a.T.back;
-        else if (a.phase === 'active' || a.t < a.T.recover * 0.5) { pose = 'lunge'; shear = 1; }
+        else if (a.phase === 'active' || a.t < a.T.recover * 0.5) { pose = 'lunge'; shear = 1.4; }
       }
       let angle = sim.swordAngle();
       const reeling = sim.kHurt > 0 || sim.pendingKKB;
-      if (reeling) { pose = sim.kH > 0 ? 'lunge' : 'stand'; shear = -2; angle = 112; }
-      const finCharge = a && a.name === 'finisher' && a.phase === 'windup';
-      return { jitter, kJitter, st, lean, raise, punch, EA, a, pose, shear, angle, finCharge };
+      if (reeling) { pose = sim.kH > 0 ? 'lunge' : 'stand'; shear = -2.2; angle = 112; }
+      const finCharge = !!(a && a.name === 'finisher' && a.phase === 'windup');
+      return { jitter, kJitter, st, lean, raise, punch, EA, a, pose, shear, angle, finCharge, reeling };
     }
 
+    // 推进每个画布独立的 60fps 连续帧状态
+    stepState(sim, state, anc, ps) {
+      if (sim.realFrame === state.lastRealFrame) return;
+      if (sim.realFrame < state.lastRealFrame || state.lastRealFrame < 0) {
+        // reset or first frame
+        state.lastRealFrame = sim.realFrame;
+        state.ghosts.length = 0;
+        state.slashes.length = 0;
+        state.pierces.length = 0;
+        state.clawMarks.length = 0;
+        state.finisherSwords.length = 0;
+        state.inkMotes.length = 0;
+        for (const sw of state.spiritSwords) { sw.trail.length = 0; sw.dartActive = false; }
+      }
+      const rawDt = sim.realFrame - state.lastRealFrame;
+      state.lastRealFrame = sim.realFrame;
+      // 兼容 60Hz 实时步进与离线逐批 stepOne() 后再 drawAll() 的测试模式，绝不截断导致残影滞留
+      const dt = rawDt > 0 ? rawDt : 1;
+
+      const fx = sim.fx;
+      const fxActive = !!(fx.smear || fx.particles || fx.spark || fx.finisherFx);
+      const frozen = sim.hitstop > 0 && fx.hitstop;
+      const bodyDt = frozen ? 0 : dt;
+      const vfxDt = frozen ? dt * 0.35 : dt;
+
+      state.time += dt;
+      state.ringAngle += dt * 0.045;
+
+      // 1. 8 帧 θ = 2π·k/8 首尾无缝连续循环（待机约 10.5~11.5fps，招式/奔袭动态提速，顿帧时定格增强打击感）
+      const heroSpeed = ps.a ? (ps.a.phase === 'active' ? 0.34 : 0.25) : (sim.kWalk ? 0.24 : 0.185);
+      const taotieSpeed = ps.EA ? 0.30 : (sim.enemy.hurt > 0 ? 0.24 : (sim.enemy.walk ? 0.22 : 0.17));
+      state.heroPhase = (state.heroPhase + bodyDt * heroSpeed) % STRIP_FRAMES;
+      state.taotiePhase = (state.taotiePhase + bodyDt * taotieSpeed) % STRIP_FRAMES;
+
+      // 剑修受击弹簧挤压回弹
+      if (sim.kHurt > state.lastKHurt && fx.squash) {
+        state.heroSt = 0.22;
+        state.heroStv = 0;
+      }
+      state.lastKHurt = sim.kHurt;
+      if (!frozen) {
+        state.heroStv += -0.32 * state.heroSt - 0.19 * state.heroStv;
+        state.heroSt += state.heroStv;
+        if (Math.abs(state.heroSt) < 0.001 && Math.abs(state.heroStv) < 0.001) {
+          state.heroSt = 0; state.heroStv = 0;
+        }
+      }
+
+      // 2. 监听招式切入 active -> 派发飞剑穿刺 / 14 帧飞白剑罡 / 巨剑虚影 / 万剑归宗
+      const a = sim.attack;
+      const aPhase = a ? a.phase : null;
+      const enteredActive = a && aPhase === 'active' && (a !== state.lastAttackRef || state.lastAttackPhase !== 'active');
+      const missedActiveIntoRecover = a && aPhase === 'recover' && a !== state.lastAttackRef && a.t < 10;
+      if ((enteredActive || missedActiveIntoRecover) && fx.smear) {
+        const initAge = missedActiveIntoRecover ? (a.T.active + a.t) : 0;
+        if (a.name === 'light') {
+          // 轻击 J：派出护体四灵剑之一化作青金流光穿刺饕餮
+          const sw = state.spiritSwords[state.nextDartIdx % 4];
+          state.nextDartIdx++;
+          sw.dartActive = true;
+          sw.dartAge = initAge;
+          sw.dartMax = 14;
+          sw.dartStart = { x: sw.x || anc.heroCore.x - 16, y: sw.y || anc.heroCore.y - 12 };
+          sw.dartTarget = { x: anc.taotieCore.x + 12, y: anc.taotieCore.y + (state.nextDartIdx % 2 ? -8 : 8) };
+          sw.dartCtrl = {
+            x: (sw.dartStart.x + sw.dartTarget.x) * 0.5,
+            y: Math.min(sw.dartStart.y, sw.dartTarget.y) - (sim.view === 'topdown' ? 28 : 34),
+          };
+          state.pierces.push({
+            x0: anc.heroCore.x + 8,
+            y0: anc.heroCore.y,
+            x1: anc.taotieCore.x + 16,
+            y1: anc.taotieCore.y + (state.nextDartIdx % 2 ? -6 : 6),
+            age: initAge,
+            maxAge: 14,
+          });
+          // 伴随一道轻盈清冽的 14 帧细月牙飞白剑罡
+          state.slashes.push({
+            cx: anc.heroCore.x + (sim.view === 'topdown' ? 4 : 8),
+            cy: anc.heroCore.y + (sim.view === 'side' ? 6 : 0),
+            rIn: 24,
+            rOut: a.T.smearR * S + 10,
+            aFrom: a.T.aWind,
+            aTo: a.T.aEnd,
+            age: initAge,
+            maxAge: 14,
+            tier: 'light',
+          });
+          this.spawnInkMotes(state, anc.taotieCore.x, anc.taotieCore.y, 8, 'light');
+        } else if (a.name === 'heavy') {
+          // 重击 K：青金巨剑虚影 + 多层飞白月牙剑罡（持续 14 帧平滑扩散消散）
+          state.slashes.push({
+            cx: anc.heroCore.x + (sim.view === 'topdown' ? 6 : 12),
+            cy: anc.heroCore.y + (sim.view === 'side' ? 4 : 0),
+            rIn: 22,
+            rOut: a.T.smearR * S + 20,
+            aFrom: a.T.aWind,
+            aTo: a.T.aEnd,
+            age: initAge,
+            maxAge: 14,
+            tier: 'heavy',
+          });
+          this.spawnInkMotes(state, anc.heroCore.x + 48, anc.heroCore.y - 6, 18, 'heavy');
+        } else if (a.name === 'finisher') {
+          // 终结技 L：16 帧绝巅剑罡 + 十二巨型飞剑「万剑归宗」错峰贯穿
+          state.slashes.push({
+            cx: anc.heroCore.x + 12,
+            cy: anc.heroCore.y + (sim.view === 'side' ? 2 : 0),
+            rIn: 20,
+            rOut: a.T.smearR * S + 28,
+            aFrom: a.T.aWind,
+            aTo: a.T.aEnd,
+            age: initAge,
+            maxAge: 16,
+            tier: 'finisher',
+          });
+          this.spawnWanJianBarrage(state, sim, anc, initAge);
+          state.lastFinisherHit = sim.stats.hits + (a.hit ? 0 : 1);
+          this.spawnInkMotes(state, anc.taotieCore.x, anc.taotieCore.y, 26, 'finisher');
+          state.sealAge = initAge;
+        }
+      }
+      // 兜底：若离线批量 stepOne 跳过了 active 帧直接落入 finFx 区间，自动补发并同步万剑归宗进度
+      if (sim.finFx > 0 && fx.smear && state.finisherSwords.length === 0 && state.lastFinisherHit !== sim.stats.hits) {
+        const elapsed = Math.max(0, (sim.finFxLen || 34) - sim.finFx);
+        this.spawnWanJianBarrage(state, sim, anc, elapsed * 0.75);
+        state.lastFinisherHit = sim.stats.hits;
+        state.sealAge = elapsed;
+      }
+      state.lastAttackRef = a;
+      state.lastAttackPhase = aPhase;
+
+      // 3. 监听饕餮反扑 strike -> 裂空三道黑红妖爪痕
+      const EA = sim.enemyAtk;
+      const eaPhase = EA ? EA.phase : null;
+      const eaEnteredStrike = EA && eaPhase === 'strike' && (EA !== state.lastEnemyAtkRef || state.lastEnemyAtkPhase !== 'strike');
+      const eaMissedStrike = EA && eaPhase === 'recover' && EA !== state.lastEnemyAtkRef && EA.t < 10;
+      if ((eaEnteredStrike || eaMissedStrike) && fx.smear) {
+        state.clawMarks.push({
+          x: anc.heroCore.x + 4,
+          y: anc.heroCore.y + (sim.view === 'side' ? 4 : 0),
+          angle: sim.view === 'topdown' ? -0.45 : (sim.view === 'iso' ? -0.58 : -0.72),
+          age: eaMissedStrike ? (4 + EA.t) : 0,
+          maxAge: 14,
+        });
+        this.spawnInkMotes(state, anc.heroCore.x, anc.heroCore.y, 12, 'claw');
+      }
+      state.lastEnemyAtkRef = EA;
+      state.lastEnemyAtkPhase = eaPhase;
+
+      // 4. 护体四灵剑轨道与 12 节点尾迹更新
+      if (fxActive) {
+        const t = state.time * 0.044;
+        const heroFrame = anc.heroCore;
+        for (let i = 0; i < 4; i++) {
+          const sw = state.spiritSwords[i];
+          const phase = t + i * (Math.PI * 0.5);
+          let tx, ty, tang, depth;
+          if (sim.view === 'side') {
+            tx = heroFrame.x - 16 + Math.cos(phase) * 34;
+            ty = heroFrame.y - 16 + Math.sin(phase) * 14 + Math.cos(phase * 2) * 3;
+            depth = Math.sin(phase);
+            tang = -0.18 + Math.cos(phase) * 0.14;
+          } else if (sim.view === 'topdown') {
+            tx = heroFrame.x - 4 + Math.cos(phase) * 40;
+            ty = heroFrame.y + Math.sin(phase) * 34;
+            depth = Math.sin(phase) >= 0 ? 0.5 : -0.5;
+            tang = Math.atan2(Math.cos(phase) * 34, -Math.sin(phase) * 40) * 0.35;
+          } else {
+            // iso 2:1 立体斜椭圆剑阵轨道
+            const rx = Math.cos(phase) * 34;
+            const ry = Math.sin(phase) * 18;
+            tx = heroFrame.x - 10 + rx * 0.92 + ry * 0.35;
+            ty = heroFrame.y - 12 - rx * 0.34 + ry * 0.65;
+            depth = Math.sin(phase);
+            tang = -0.42 + Math.cos(phase) * 0.14;
+          }
+
+          if (sw.dartActive) {
+            sw.dartAge += vfxDt;
+            const u = clamp(sw.dartAge / sw.dartMax, 0, 1);
+            if (u < 0.52) {
+              // 飞出穿刺阶段（前半程极速破空）
+              const k = easeOut(u / 0.52);
+              const inv = 1 - k;
+              const nx = inv * inv * sw.dartStart.x + 2 * inv * k * sw.dartCtrl.x + k * k * sw.dartTarget.x;
+              const ny = inv * inv * sw.dartStart.y + 2 * inv * k * sw.dartCtrl.y + k * k * sw.dartTarget.y;
+              tang = Math.atan2(ny - sw.y, nx - sw.x);
+              tx = nx; ty = ny;
+              depth = 1;
+            } else {
+              // 绕弧归位阶段
+              const k = easeInOut((u - 0.52) / 0.48);
+              const midX = (sw.dartTarget.x + tx) * 0.5;
+              const midY = Math.max(sw.dartTarget.y, ty) + 28;
+              const inv = 1 - k;
+              const nx = inv * inv * sw.dartTarget.x + 2 * inv * k * midX + k * k * tx;
+              const ny = inv * inv * sw.dartTarget.y + 2 * inv * k * midY + k * k * ty;
+              tang = Math.atan2(ny - sw.y, nx - sw.x);
+              tx = nx; ty = ny;
+              depth = 0.8;
+            }
+            if (sw.dartAge >= sw.dartMax) sw.dartActive = false;
+          }
+
+          if (sw.trail.length === 0) {
+            sw.x = tx; sw.y = ty; sw.ang = tang; sw.depth = depth;
+          } else {
+            sw.x = lerp(sw.x, tx, sw.dartActive ? 0.88 : 0.42);
+            sw.y = lerp(sw.y, ty, sw.dartActive ? 0.88 : 0.42);
+            sw.ang = tang;
+            sw.depth = depth;
+          }
+          if (!frozen || sw.dartActive) {
+            sw.trail.unshift({ x: sw.x - Math.cos(sw.ang) * 10, y: sw.y - Math.sin(sw.ang) * 10 });
+            if (sw.trail.length > 12) sw.trail.length = 12;
+          }
+        }
+      }
+
+      // 5. 身法水墨残影采样（突进 / 出剑 / 终结 / 受击滑退）
+      if (fx.smear && !frozen) {
+        const heroMovingFast =
+          (a && (a.phase === 'active' || (a.phase === 'windup' && (a.dash > 2 || a.name === 'finisher')) || (a.phase === 'recover' && a.t < 7))) ||
+          Math.abs(sim.kVx) > 0.45 || sim.kHurt > 0;
+        if (heroMovingFast && sim.realFrame % 2 === 0) {
+          state.ghosts.push({
+            actor: 'hero',
+            x: anc.heroA.x + ps.kJitter,
+            y: anc.heroA.y,
+            frameIdx: Math.floor(state.heroPhase) % STRIP_FRAMES,
+            shear: ps.shear,
+            rot: this.heroTopdownRot(ps),
+            age: 0,
+            maxAge: a && a.name === 'finisher' ? 13 : 10,
+          });
+        }
+        const taotieMovingFast =
+          (EA && (EA.phase === 'strike' || (EA.phase === 'windup' && EA.dash > 4))) ||
+          Math.abs(sim.enemy.vx) > 1.1;
+        if (taotieMovingFast && sim.realFrame % 2 === 0) {
+          state.ghosts.push({
+            actor: 'taotie',
+            x: anc.taotieA.x + ps.jitter,
+            y: anc.taotieA.y,
+            frameIdx: Math.floor(state.taotiePhase) % STRIP_FRAMES,
+            lean: ps.lean,
+            st: ps.st,
+            age: 0,
+            maxAge: 9,
+          });
+        }
+        if (state.ghosts.length > 10) state.ghosts.splice(0, state.ghosts.length - 10);
+      }
+
+      // 6. 推进各类渐隐特效生命周期
+      for (let i = state.ghosts.length - 1; i >= 0; i--) {
+        state.ghosts[i].age += dt;
+        if (state.ghosts[i].age >= state.ghosts[i].maxAge) state.ghosts.splice(i, 1);
+      }
+      for (let i = state.slashes.length - 1; i >= 0; i--) {
+        state.slashes[i].age += vfxDt;
+        if (state.slashes[i].age >= state.slashes[i].maxAge) state.slashes.splice(i, 1);
+      }
+      for (let i = state.pierces.length - 1; i >= 0; i--) {
+        state.pierces[i].age += vfxDt;
+        if (state.pierces[i].age >= state.pierces[i].maxAge) state.pierces.splice(i, 1);
+      }
+      for (let i = state.clawMarks.length - 1; i >= 0; i--) {
+        state.clawMarks[i].age += vfxDt;
+        if (state.clawMarks[i].age >= state.clawMarks[i].maxAge) state.clawMarks.splice(i, 1);
+      }
+      for (let i = state.finisherSwords.length - 1; i >= 0; i--) {
+        const fs = state.finisherSwords[i];
+        fs.age += (frozen ? dt * 0.45 : dt);
+        if (fs.age >= fs.delay + fs.dur) state.finisherSwords.splice(i, 1);
+      }
+      for (let i = state.inkMotes.length - 1; i >= 0; i--) {
+        const m = state.inkMotes[i];
+        m.age += vfxDt;
+        m.x += m.vx * vfxDt;
+        m.y += m.vy * vfxDt;
+        m.vx *= 0.94;
+        m.vy = m.vy * 0.94 - 0.04;
+        if (m.age >= m.maxAge) state.inkMotes.splice(i, 1);
+      }
+      if (state.sealAge >= 0) {
+        state.sealAge += dt;
+        if (sim.finFx <= 0 && state.sealAge > 38) state.sealAge = -1;
+      }
+    }
+
+    spawnInkMotes(state, cx, cy, count, kind) {
+      for (let i = 0; i < count; i++) {
+        const ang = (i / count) * Math.PI * 2 + (state.time * 0.37 + i * 1.13);
+        const sp = 1.2 + ((i * 37) % 10) * 0.35;
+        state.inkMotes.push({
+          x: cx + Math.cos(ang) * (6 + (i % 4) * 5),
+          y: cy + Math.sin(ang) * (6 + (i % 3) * 5),
+          vx: Math.cos(ang) * sp,
+          vy: Math.sin(ang) * sp - 0.5,
+          r: 1.5 + (i % 3) * 1.1,
+          col: kind === 'claw' ? (i % 2 ? C.redHi : C.ink0) : (i % 3 === 0 ? C.goldHi : (i % 2 === 0 ? C.qingHi : C.ink1)),
+          age: 0,
+          maxAge: 14 + (i % 5) * 3,
+        });
+      }
+      if (state.inkMotes.length > 52) state.inkMotes.splice(0, state.inkMotes.length - 52);
+    }
+
+    spawnWanJianBarrage(state, sim, anc, initAge = 0) {
+      state.finisherSwords.length = 0;
+      const tx = anc.taotieCore.x;
+      const ty = anc.taotieCore.y;
+      for (let i = 0; i < 12; i++) {
+        const u = i / 11; // 0..1
+        let sx, sy, ex, ey;
+        if (sim.view === 'side') {
+          sx = anc.heroCore.x - 125 + (i % 4) * 32;
+          sy = 46 + u * 165;
+          ex = tx + 215 + (i % 3) * 26;
+          ey = ty + (u - 0.5) * 86;
+        } else if (sim.view === 'topdown') {
+          const fanA = -0.92 + u * 1.84;
+          sx = anc.heroCore.x - 115 * Math.cos(fanA * 0.45);
+          sy = anc.heroCore.y + Math.sin(fanA) * 124;
+          ex = tx + 205;
+          ey = ty - Math.sin(fanA) * 58;
+        } else {
+          // iso: 从西南高空剑阵向东北饕餮倾斜贯穿
+          sx = anc.heroCore.x - 125 + u * 52;
+          sy = anc.heroCore.y - 96 + u * 140;
+          ex = tx + 190;
+          ey = ty - 78 + (u - 0.5) * 68;
+        }
+        state.finisherSwords.push({
+          sx, sy, ex, ey,
+          delay: i * 1.25,
+          dur: 22,
+          age: initAge,
+          len: 86 + (i % 3) * 16,
+          width: 7.4 + (i % 2) * 1.8,
+        });
+      }
+    }
+
+    heroTopdownRot(ps) {
+      if (ps.reeling) return -0.22;
+      if (!ps.a) return Math.sin(ps.angle * 0.08) * 0.04;
+      if (ps.a.phase === 'windup') return -0.24 * easeOut(ps.a.t / ps.a.T.windup);
+      if (ps.a.phase === 'active') return lerp(-0.22, 0.28, easeOut(ps.a.t / ps.a.T.active));
+      const p = ps.a.t / ps.a.T.recover;
+      return p < 0.35 ? 0.26 : lerp(0.26, 0, easeInOut((p - 0.35) / 0.65));
+    }
+
+    // ---------------------------------------------------------------- Character Rendering (WebP Strips + Topdown)
+    drawHeroSprite(ctx, view, x, y, frameIdx, opts) {
+      const { scaleMul = 1, shear = 0, rot = 0, st = 0, flash = false, charge = false, ghostAlpha = 0, time = 0 } = opts;
+      if (view === 'topdown') {
+        const key = 'hero_topdown';
+        let src = ASSETS[key];
+        if (ghostAlpha > 0) src = getTintedAsset(key, C.qing, 'ghost');
+        else if (flash) src = getTintedAsset(key, '#ffffff', 'white');
+        else if (charge) src = getTintedAsset(key, '#b5f6ff', 'charge');
+        if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
+
+        const w = src.naturalWidth || src.width;
+        const h = src.naturalHeight || src.height;
+        const breath = ghostAlpha > 0 ? 1 : 1 + Math.sin(time * 0.09) * 0.018;
+        const sc = LAYOUT.topdown.heroScale * scaleMul;
+        ctx.save();
+        if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(sc * breath * (1 - st * 0.45), sc * breath * (1 + st * 0.55));
+        ctx.drawImage(src, -w * 0.5, -h * 0.5);
+        ctx.restore();
+        return;
+      }
+
+      const key = 'hero_side_strip';
+      let src = ASSETS[key];
+      if (ghostAlpha > 0) src = getTintedAsset(key, C.qing, 'ghost');
+      else if (flash) src = getTintedAsset(key, '#ffffff', 'white');
+      else if (charge) src = getTintedAsset(key, '#b5f6ff', 'charge');
+      if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
+
+      const totalW = src.naturalWidth || src.width;
+      const fh = src.naturalHeight || src.height;
+      const fw = totalW / 8;
+      const cfg = view === 'iso' ? LAYOUT.iso : LAYOUT.side;
+      const sc = cfg.heroScale * scaleMul;
+      const breath = ghostAlpha > 0 ? 1 : 1 + Math.sin(time * 0.085) * 0.012;
+      const sx = sc * (1 + st * 0.55);
+      const sy = sc * breath * (1 - st * 0.42);
+      const anchorY = fh * cfg.heroAnchorYRatio;
+
+      ctx.save();
+      if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
+      ctx.translate(x, y + cfg.heroFootYOffset);
+      if (shear) ctx.transform(1, 0, -shear * 0.048, 1, 0, 0);
+      ctx.scale(sx, sy);
+      ctx.drawImage(src, frameIdx * fw, 0, fw, fh, -fw * 0.5, -anchorY, fw, fh);
+      ctx.restore();
+    }
+
+    drawTaotieSprite(ctx, view, x, y, frameIdx, opts) {
+      const { lean = 0, st = 0, raise = 0, punch = 0, flash = false, ghostAlpha = 0, time = 0 } = opts;
+      if (view === 'topdown') {
+        const key = 'taotie_topdown';
+        let src = ASSETS[key];
+        if (ghostAlpha > 0) src = getTintedAsset(key, '#6e1f24', 'ghost');
+        else if (flash) src = getTintedAsset(key, '#fffef8', 'white');
+        if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
+
+        const w = src.naturalWidth || src.width;
+        const h = src.naturalHeight || src.height;
+        const breath = ghostAlpha > 0 ? 1 : 1 + Math.sin(time * 0.075) * 0.02;
+        const sc = LAYOUT.topdown.taotieScale * (1 + raise * 0.06 + punch * 0.05);
+        const rot = raise * 0.14 - punch * 0.18 + lean * 0.015;
+        ctx.save();
+        if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(sc * breath * (1 - st * 0.48), sc * breath * (1 + st * 0.62));
+        ctx.drawImage(src, -w * 0.5, -h * 0.5);
+        ctx.restore();
+        return;
+      }
+
+      const key = 'taotie_side_strip';
+      let src = ASSETS[key];
+      if (ghostAlpha > 0) src = getTintedAsset(key, '#6e1f24', 'ghost');
+      else if (flash) src = getTintedAsset(key, '#fffef8', 'white');
+      if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
+
+      const totalW = src.naturalWidth || src.width;
+      const fh = src.naturalHeight || src.height;
+      const fw = totalW / 8;
+      const cfg = view === 'iso' ? LAYOUT.iso : LAYOUT.side;
+      const sc = cfg.taotieScale * (1 + raise * 0.045);
+      const breath = ghostAlpha > 0 ? 1 : Math.sin(time * 0.075) * 0.018;
+      const sx = sc * (1 + st * 0.56 - breath * 0.6);
+      const sy = sc * (1 - st * 0.44 + breath);
+      const anchorY = fh * cfg.taotieAnchorYRatio;
+      const shear = lean * 0.032 - punch * 0.05;
+
+      ctx.save();
+      if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
+      ctx.translate(x, y + cfg.taotieFootYOffset);
+      if (shear) ctx.transform(1, 0, shear, 1, 0, 0);
+      ctx.scale(sx, sy);
+      ctx.drawImage(src, frameIdx * fw, 0, fw, fh, -fw * 0.5, -anchorY, fw, fh);
+      ctx.restore();
+    }
+
+    // ---------------------------------------------------------------- HUD & Impact FX
     renderImpact(ctx, sim, im, ix, iy) {
       const t = im.age, big = im.tier !== 'light', fin = im.tier === 'finisher';
-      const s = fin ? 1.45 : big ? 1.15 : 0.85;
-      const colCore = im.tier === 'player' ? C.redHi : C.red;
+      const s = fin ? 1.48 : big ? 1.15 : 0.85;
+      const isPlayer = im.tier === 'player';
+      const colMain = isPlayer ? C.redHi : (fin ? C.goldHi : C.qingHi);
+      const colEdge = isPlayer ? C.ink0 : (fin ? C.red : C.ink0);
+
       if (t < 4) {
-        // 十字柳叶水墨破空斩痕
-        const L = (28 + t * 9) * s;
-        for (const [dx, dy, col] of [[1, -0.35, C.ink0], [-1, 0.35, C.ink0], [0.3, -1, colCore], [-0.25, 1, colCore]]) {
+        const L = (26 + t * 9.5) * s;
+        for (const [dx, dy, col] of [
+          [1, -0.35, colEdge], [-1, 0.35, colEdge],
+          [0.3, -1, colMain], [-0.25, 1, colMain],
+          [0.75, 0.68, C.gold], [-0.75, -0.68, C.gold],
+        ]) {
           const n = Math.hypot(dx, dy);
-          taperedStroke(ctx, [[ix, iy], [ix + (dx / n) * L * 0.5, iy + (dy / n) * L * 0.5], [ix + (dx / n) * L, iy + (dy / n) * L]], 6 * s, 3.5 * s, 0.4, col, 0.92);
+          taperedStroke(ctx, [
+            [ix, iy],
+            [ix + (dx / n) * L * 0.5, iy + (dy / n) * L * 0.5],
+            [ix + (dx / n) * L, iy + (dy / n) * L],
+          ], 5.4 * s, 3.0 * s, 0.35, col, 0.92);
         }
-        inkBlob(ctx, ix, iy, (9 + t * 2) * s, colCore, 0.85);
-        inkBlob(ctx, ix, iy, (4 + t) * s, '#fbf9f2', 0.95);
+        inkBlob(ctx, ix, iy, (8 + t * 2) * s, colMain, 0.82);
+        inkBlob(ctx, ix, iy, (4 + t * 0.8) * s, '#ffffff', 0.96);
       } else {
-        // 湿墨扩散晕环
-        const rr = (16 + (t - 3) * 6.5) * s;
+        const rr = (15 + (t - 3) * 6.8) * s;
         const al = Math.max(0, (14 - t) / 11);
         ctx.save();
-        ctx.globalAlpha = al * 0.78;
-        ctx.strokeStyle = t < 7 ? colCore : C.ink1;
-        ctx.lineWidth = Math.max(1.2, 4.5 * al);
+        ctx.globalAlpha = al * 0.82;
+        ctx.strokeStyle = t < 7 ? colMain : colEdge;
+        ctx.lineWidth = Math.max(1.2, 4.2 * al);
         ctx.beginPath(); ctx.arc(ix, iy, rr, 0, Math.PI * 2); ctx.stroke();
         ctx.restore();
       }
       if (fin && sim.hitstop > 0) {
         for (let i = 0; i < 16; i++) {
           const ang = (i / 16) * Math.PI * 2 + (i % 2) * 0.12;
-          const r0 = 56 + (i % 3) * 16;
+          const r0 = 58 + (i % 3) * 16;
           taperedStroke(ctx, [
-            [ix + Math.cos(ang) * r0, iy + Math.sin(ang) * r0 * 0.75],
-            [ix + Math.cos(ang) * 420, iy + Math.sin(ang) * 280],
-          ], 1.2, 3.2, 5.5, i % 3 === 0 ? C.redHi : '#f4eee1', 0.65);
+            [ix + Math.cos(ang) * r0, iy + Math.sin(ang) * r0 * 0.72],
+            [ix + Math.cos(ang) * 410, iy + Math.sin(ang) * 270],
+          ], 0.8, 1.8, 2.6, i % 3 === 0 ? C.goldHi : C.qingHi, 0.52);
         }
       }
     }
 
-    renderHpBar(ctx, x, y, w, h, hp, ghost, fx, fill0, fill1) {
+    // 古风墨玉暗金血槽（清晰呈现白金延迟血条残影 hpGhost）
+    renderJadeHpBar(ctx, x, y, w, h, hp, ghost, fx, fill0, fill1) {
       ctx.save();
-      ctx.fillStyle = C.ink0;
-      ctx.fillRect(x - 2, y - 2, w + 4, h + 4);
-      ctx.fillStyle = '#26292e';
+      // 外圈焦墨托影
+      ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
+      ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+      // 墨玉槽底
+      ctx.fillStyle = '#151e22';
       ctx.fillRect(x, y, w, h);
+      // 白金延迟残影血条
       if (fx.hpGhost && ghost > hp) {
-        ctx.fillStyle = '#f4eee1';
-        ctx.fillRect(x, y, Math.round(w * ghost), h);
+        const gw = Math.max(1, Math.round(w * clamp(ghost, 0, 1)));
+        ctx.fillStyle = C.ghostHp;
+        ctx.fillRect(x, y, gw, h);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x + gw - 2, y, 2, h);
       }
-      const fw = Math.round(w * hp);
-      ctx.fillStyle = fill0;
-      ctx.fillRect(x, y, fw, h);
-      ctx.fillStyle = fill1;
-      ctx.fillRect(x, y, fw, Math.max(2, Math.floor(h * 0.4)));
+      // 主血量渐变
+      const fw = Math.round(w * clamp(hp, 0, 1));
+      if (fw > 0) {
+        ctx.fillStyle = fill0;
+        ctx.fillRect(x, y, fw, h);
+        ctx.fillStyle = fill1;
+        ctx.fillRect(x, y, fw, Math.max(2, Math.floor(h * 0.42)));
+      }
+      // 暗金雕边外框 + 两端菱形金饰
+      ctx.strokeStyle = C.gold;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(x - 1.5, y - 1.5, w + 3, h + 3);
+      ctx.fillStyle = C.goldHi;
+      const my = y + h * 0.5;
+      for (const ex of [x - 3, x + w + 3]) {
+        ctx.beginPath();
+        ctx.moveTo(ex, my - 3); ctx.lineTo(ex + 3, my);
+        ctx.lineTo(ex, my + 3); ctx.lineTo(ex - 3, my);
+        ctx.closePath(); ctx.fill();
+      }
       ctx.restore();
     }
 
     renderNumber(ctx, x, y, text, isCrit, isPlayerHurt, age, dark) {
       const al = age > 32 ? Math.max(0, 1 - (age - 32) / 14) : 1;
-      const pop = age < 3 ? 1.25 : 1;
+      const pop = age < 3 ? 1.28 : 1;
       const sz = Math.round((isCrit ? 30 : 21) * pop);
       ctx.save();
       ctx.globalAlpha = al;
@@ -1020,15 +1278,20 @@
       ctx.textBaseline = 'middle';
       ctx.lineWidth = isCrit ? 4.5 : 3.5;
       ctx.lineJoin = 'round';
-      if (isPlayerHurt || isCrit) {
-        ctx.strokeStyle = dark ? '#0b0c0e' : C.paper0;
+      if (isPlayerHurt) {
+        ctx.strokeStyle = dark ? '#090b0f' : C.paper0;
         ctx.strokeText(text, x, y);
-        ctx.fillStyle = isPlayerHurt ? C.redHi : C.red;
+        ctx.fillStyle = C.redHi;
+        ctx.fillText(text, x, y);
+      } else if (isCrit) {
+        ctx.strokeStyle = '#12161d';
+        ctx.strokeText(text, x, y);
+        ctx.fillStyle = text.endsWith('!') ? C.goldHi : C.red;
         ctx.fillText(text, x, y);
       } else {
         ctx.strokeStyle = dark ? C.ink0 : C.paper0;
         ctx.strokeText(text, x, y);
-        ctx.fillStyle = dark ? C.paper0 : C.ink0;
+        ctx.fillStyle = dark ? C.qingCore : C.ink0;
         ctx.fillText(text, x, y);
       }
       ctx.restore();
@@ -1040,31 +1303,122 @@
       ctx.globalAlpha = al;
       ctx.font = '900 13px "Noto Sans SC",sans-serif';
       const tw = ctx.measureText(text).width + 12;
-      ctx.fillStyle = 'rgba(18, 20, 24, 0.88)';
-      ctx.fillRect(x - tw / 2, y - 9, tw, 18);
-      ctx.strokeStyle = text === 'BUFFER' ? '#ffcd75' : C.redHi;
+      ctx.fillStyle = 'rgba(14, 18, 24, 0.90)';
+      ctx.fillRect(x - tw * 0.5, y - 9, tw, 18);
+      ctx.strokeStyle = text === 'BUFFER' ? C.gold : C.redHi;
       ctx.lineWidth = 1.5;
-      ctx.strokeRect(x - tw / 2, y - 9, tw, 18);
-      ctx.fillStyle = text === 'BUFFER' ? '#ffcd75' : '#ff8a7a';
+      ctx.strokeRect(x - tw * 0.5, y - 9, tw, 18);
+      ctx.fillStyle = text === 'BUFFER' ? C.goldHi : '#ff8e7e';
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.fillText(text, x, y + 0.5);
       ctx.restore();
     }
 
-    renderOverlays(ctx, sim, CW, CH, finK, isoEdge) {
+    renderMistLayer(ctx, CW, CH, time, dark) {
+      const mist = getMistSprite(dark);
+      ctx.save();
+      const baseA = dark ? 0.34 : 0.28;
+      for (let i = 0; i < 3; i++) {
+        const speed = 0.24 + i * 0.11;
+        const mx = ((time * speed + i * 240) % (CW + 260)) - 250;
+        const my = CH - 72 - i * 24 + Math.sin(time * 0.02 + i * 2.1) * 6;
+        ctx.globalAlpha = baseA * (1 - i * 0.18);
+        ctx.drawImage(mist, mx, my, 250, 74);
+      }
+      ctx.restore();
+    }
+
+    // 蓄力剑阵（12 柄悬浮剑阵 + 旋转暗金符环）
+    renderFinisherWindupAura(ctx, cx, cy, p, ringAngle, isIso) {
+      const ease = easeOut(p);
+      const ring = getRuneRingSprite();
+      const sz = (118 + ease * 62);
+      ctx.save();
+      ctx.translate(cx, cy);
+      if (isIso) ctx.scale(1, 0.72);
+      ctx.globalAlpha = clamp(ease * 0.92, 0, 0.92);
+      ctx.rotate(ringAngle);
+      ctx.drawImage(ring, -sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.restore();
+
+      // 12 柄悬浮剑阵呈扇形灵光绽放
+      for (let i = 0; i < 12; i++) {
+        const u = i / 11;
+        const a = -Math.PI * 0.85 + u * Math.PI * 1.15;
+        const r = (46 + ease * 42) + (i % 2) * 8;
+        const sx = cx + Math.cos(a) * r;
+        const sy = cy + Math.sin(a) * r * (isIso ? 0.65 : 0.88) - 8;
+        const aim = isIso ? -0.45 : 0.06 * (u - 0.5);
+        drawSpiritSword(ctx, sx, sy, aim, 34 + ease * 14, 3.6, ease * 0.92, false);
+      }
+    }
+
+    // 终结技「万剑归宗」12 道巨型飞剑流光贯穿 + 贯穿震波
+    renderWanJianBarrage(ctx, state, anc, view) {
+      let maxHitGlow = 0;
+      for (const fs of state.finisherSwords) {
+        const local = fs.age - fs.delay;
+        if (local < 0 || local > fs.dur) continue;
+        const p = local / fs.dur;
+        if (p > 0.32 && p < 0.72) maxHitGlow = Math.max(maxHitGlow, 1 - Math.abs(p - 0.52) / 0.2);
+        const headP = easeOut(clamp(p * 1.15, 0, 1));
+        const tailP = easeOut(clamp((p - 0.18) * 1.22, 0, 1));
+        const xHead = lerp(fs.sx, fs.ex, headP);
+        const yHead = lerp(fs.sy, fs.ey, headP);
+        const xTail = lerp(fs.sx, fs.ex, tailP);
+        const yTail = lerp(fs.sy, fs.ey, tailP);
+        const ang = Math.atan2(fs.ey - fs.sy, fs.ex - fs.sx);
+        const alpha = p > 0.72 ? (1 - p) / 0.28 : Math.min(1, p * 4.5);
+
+        // 长尾流光剑气（苍青外辉 + 焦墨边缘 + 金白剑心）
+        taperedStroke(ctx, [[xTail, yTail], [xHead, yHead]], 0.8, fs.width * 2.5, fs.width * 1.15, C.qing, alpha * 0.58);
+        taperedStroke(ctx, [[xTail, yTail], [xHead, yHead]], 0.5, fs.width * 1.15, fs.width * 0.62, C.goldHi, alpha * 0.88);
+        taperedStroke(ctx, [[lerp(xTail, xHead, 0.35), lerp(yTail, yHead, 0.35)], [xHead, yHead]], 0.4, fs.width * 0.65, 1.2, '#ffffff', alpha * 0.96);
+        // 巨型水墨青金飞剑本体
+        drawSpiritSword(ctx, xHead, yHead, ang, fs.len, fs.width, alpha * 0.98, true);
+      }
+      // 剑阵贯体水墨震波
+      if (maxHitGlow > 0.05 && anc) {
+        ctx.save();
+        ctx.translate(anc.taotieCore.x, anc.taotieCore.y);
+        if (view === 'iso') ctx.scale(1, 0.6);
+        ctx.globalAlpha = maxHitGlow * 0.68;
+        ctx.strokeStyle = C.qingHi;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath(); ctx.arc(0, 0, 32 + (1 - maxHitGlow) * 52, 0, Math.PI * 2); ctx.stroke();
+        ctx.strokeStyle = C.goldHi;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.arc(0, 0, 18 + (1 - maxHitGlow) * 76, 0, Math.PI * 2); ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    renderOverlays(ctx, sim, state, CW, CH, finK, isoEdge) {
       const fx = sim.fx;
       if (finK > 0) {
-        const bar = Math.round(26 * finK);
-        ctx.fillStyle = '#0e1014';
+        const bar = Math.round(22 * finK);
+        ctx.fillStyle = '#090c12';
         ctx.fillRect(0, 0, CW, bar);
         ctx.fillRect(0, CH - bar, CW, bar);
-        // 终结技朱砂印章「破」
-        drawSeal(ctx, CW - 48, CH - bar - 38, 28, '破', finK * 0.9);
+        // 暗金映画饰线
+        ctx.fillStyle = `rgba(207, 166, 78, ${(0.5 * finK).toFixed(3)})`;
+        ctx.fillRect(0, bar, CW, 1.5);
+        ctx.fillRect(0, CH - bar - 1.5, CW, 1.5);
+
+        // 古篆朱印「万剑归宗」（带落印微弹）
+        const seal = getFinisherSealSprite();
+        const age = state.sealAge >= 0 ? state.sealAge : 8;
+        const stampScale = age < 4 ? lerp(1.36, 1.0, easeOut(age / 4)) : 1.0;
+        const sz = 58 * stampScale;
+        ctx.save();
+        ctx.globalAlpha = clamp(finK * 0.95, 0, 0.95);
+        ctx.drawImage(seal, CW - 44 - sz * 0.5, CH - bar - 38 - sz * 0.5, sz, sz);
+        ctx.restore();
       }
       if (sim.screenFlash > 0) {
         ctx.save();
-        ctx.fillStyle = '#fbf9f2';
-        ctx.globalAlpha = sim.screenFlash === 2 ? 0.55 : 0.25;
+        ctx.fillStyle = '#f6fcff';
+        ctx.globalAlpha = sim.screenFlash === 2 ? 0.52 : 0.24;
         ctx.fillRect(0, 0, CW, CH);
         ctx.restore();
       }
@@ -1072,26 +1426,26 @@
         ctx.save();
         if (isoEdge) {
           const gr = ctx.createLinearGradient(CW, 0, CW - 66, 0);
-          gr.addColorStop(0, `rgba(196, 43, 34, ${(0.82 * sim.hurtEdge).toFixed(3)})`);
-          gr.addColorStop(1, 'rgba(196, 43, 34, 0)');
+          gr.addColorStop(0, `rgba(191, 40, 34, ${(0.82 * sim.hurtEdge).toFixed(3)})`);
+          gr.addColorStop(1, 'rgba(191, 40, 34, 0)');
           ctx.fillStyle = gr;
           ctx.fillRect(CW - 66, 0, 66, CH * 0.78);
           const gt = ctx.createLinearGradient(0, 0, 0, 42);
-          gt.addColorStop(0, `rgba(155, 28, 22, ${(0.72 * sim.hurtEdge).toFixed(3)})`);
-          gt.addColorStop(1, 'rgba(155, 28, 22, 0)');
+          gt.addColorStop(0, `rgba(145, 24, 20, ${(0.72 * sim.hurtEdge).toFixed(3)})`);
+          gt.addColorStop(1, 'rgba(145, 24, 20, 0)');
           ctx.fillStyle = gt;
           ctx.fillRect(CW * 0.38, 0, CW * 0.62, 42);
         } else {
           const gr = ctx.createLinearGradient(CW, 0, CW - 62, 0);
-          gr.addColorStop(0, `rgba(196, 43, 34, ${(0.82 * sim.hurtEdge).toFixed(3)})`);
-          gr.addColorStop(1, 'rgba(196, 43, 34, 0)');
+          gr.addColorStop(0, `rgba(191, 40, 34, ${(0.82 * sim.hurtEdge).toFixed(3)})`);
+          gr.addColorStop(1, 'rgba(191, 40, 34, 0)');
           ctx.fillStyle = gr;
           ctx.fillRect(CW - 62, 0, 62, CH);
         }
         ctx.restore();
       }
       if (sim.showHud && fx.numbers && sim.combo >= 2) {
-        const dark = finK > 0.5;
+        const dark = finK > 0.35;
         ctx.save();
         ctx.font = '900 28px "STKaiti","KaiTi","FangSong","Noto Serif SC",serif';
         ctx.textAlign = 'left'; ctx.textBaseline = 'top';
@@ -1099,209 +1453,335 @@
         ctx.lineWidth = 4;
         ctx.strokeStyle = dark ? C.ink0 : C.paper0;
         ctx.strokeText(txt, 16, 12);
-        ctx.fillStyle = dark ? C.paper0 : C.ink0;
+        ctx.fillStyle = dark ? C.goldHi : C.ink0;
         ctx.fillText(txt, 16, 12);
         const tw = ctx.measureText(txt).width;
-        drawSeal(ctx, 22 + tw, 14, 22, '斩', 0.92);
+        drawSmallSeal(ctx, 22 + tw, 14, 22, '斩', 0.94);
         ctx.restore();
       }
     }
 
+    // ---------------------------------------------------------------- Main Render Entry
     present(sim, canvas) {
       const CW = sim.W * S, CH = sim.H * S;
-      if (canvas.width !== CW || canvas.height !== CH) { canvas.width = CW; canvas.height = CH; }
+      if (canvas.width !== CW || canvas.height !== CH) {
+        canvas.width = CW; canvas.height = CH;
+      }
       const ctx = canvas.getContext('2d');
       const e = sim.enemy, fx = sim.fx, f = sim.realFrame;
       const finK = sim.finFxLen ? sim.finFxEnvelope() : 0;
-      const dark = finK > 0.5;
+      const dark = finK > 0.35;
+      const fxActive = !!(fx.smear || fx.particles || fx.spark || fx.finisherFx);
       const sx = (sim.shakeRawX || 0) * S, sy = (sim.shakeRawY || 0) * S;
-      const ps = this.computeStates(sim);
-      const kx = sim.knightX(), ex = e.x + sim.enemyAtkDx();
+
+      const state = this.getState(sim);
+      const anc = this.computeAnchors(sim);
+      const ps = this.computePoseStates(sim);
+      this.stepState(sim, state, anc, ps);
+
+      const heroFrame = Math.floor(state.heroPhase) % STRIP_FRAMES;
+      const taotieFrame = Math.floor(state.taotiePhase) % STRIP_FRAMES;
 
       ctx.save();
       ctx.fillStyle = dark ? C.night1 : C.paper2;
       ctx.fillRect(0, 0, CW, CH);
       ctx.translate(sx, sy);
 
-      const bg = this.getBg(sim.view, sim.W, sim.H, dark);
-      ctx.drawImage(bg, 0, 0);
-
-      if (sim.view === 'side') {
-        const fy = sim.floorY * S;
-        // 摇曳墨竹叶（动态）
-        if (!dark) {
-          const sw = Math.sin(f * 0.05) * 3;
-          for (const [bx, by] of [[42, 72], [64, 108], [82, 56]]) {
-            taperedStroke(ctx, [[bx, by], [bx + 14 + sw, by + 6], [bx + 26 + sw * 1.4, by + 13]], 2, 3.5, 0.3, 'rgba(24,28,32,0.34)', 1);
-            taperedStroke(ctx, [[bx, by + 4], [bx - 12 + sw, by + 10], [bx - 22 + sw, by + 16]], 1.8, 3, 0.3, 'rgba(24,28,32,0.28)', 1);
-          }
+      // 1. 底图（三视角 660×330 工笔水墨 WebP；未加载完成前以宣纸底色兜底）
+      const bgKey = sim.view === 'topdown' ? 'bg_topdown' : (sim.view === 'iso' ? 'bg_iso' : 'bg_side');
+      const bgImg = ASSETS[bgKey];
+      if (isReady(bgImg)) {
+        // 震屏时稍微外扩防边缘露白；斜 45° 微调下移令浮空青崖石台稳稳托住剑修与饕餮双足
+        if (sim.view === 'iso') {
+          ctx.drawImage(bgImg, -18, -10, CW + 36, CH + 44);
+        } else {
+          ctx.drawImage(bgImg, -14, -10, CW + 28, CH + 20);
         }
-        // 水墨地面投影
-        ctx.fillStyle = dark ? 'rgba(0,0,0,0.5)' : 'rgba(18,22,26,0.25)';
-        ctx.beginPath(); ctx.ellipse(kx * S, fy + 2, Math.max(12, (9.5 - sim.kH * 0.25) * S), 4.5, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(ex * S, fy + 2, Math.max(18, (14.5 - e.h * 0.25) * S), 6, 0, 0, Math.PI * 2); ctx.fill();
-
-        // 饕餮 & 侠客
-        drawTaotieSide(ctx, ex * S + ps.jitter, fy - e.h * S, { sx: 1 + ps.st, sy: 1 - ps.st * 0.75 + (e.hurt || ps.EA ? 0 : Math.sin(sim.simFrame * 0.08) * 0.03), lean: ps.lean, hurt: e.hurt > 0, walk: e.walk, raise: ps.raise, punch: ps.punch, flash: e.flash > 0, f });
-        drawSwordsmanSide(ctx, kx * S + ps.kJitter, fy - sim.kH * S, { pose: ps.pose, shear: ps.shear, angle: ps.angle, glow: ps.finCharge && f % 4 < 2, flash: sim.kFlash > 0, f });
-
-        // 飞白水墨剑气拖尾
-        if (fx.smear && ps.a && (ps.a.phase === 'active' || (ps.a.phase === 'recover' && ps.a.t < 4))) {
-          const alpha = ps.a.phase === 'active' ? 1 : 1 - ps.a.t / 4;
-          const to = ps.a.phase === 'active' ? ps.angle : ps.a.T.aEnd;
-          drawInkSwordArc(ctx, kx * S + ps.kJitter + 4, fy - sim.kH * S - 36, 20, ps.a.T.smearR * S + 6, ps.a.T.aWind, to, alpha, ps.a.name, false);
-        }
-
-        // 水墨粒子（飞墨 / 泼墨团 / 云烟 / 气浪）
-        for (const p of sim.particles) {
-          const lt = p.life / p.max;
-          if (p.type === 'spark') {
-            taperedStroke(ctx, [[p.px * S, p.py * S], [p.x * S, p.y * S]], 2.6, 2, 0.4, (p.life % 4 === 0) ? C.red : (dark ? C.paper0 : C.ink0), Math.min(1, lt * 2));
-          } else if (p.type === 'chunk') {
-            inkBlob(ctx, p.x * S, p.y * S, (p.size + 1) * 1.6, (p.size > 1) ? C.ink0 : C.ink2, Math.min(1, lt * 2));
-          } else if (p.type === 'dust') {
-            inkBlob(ctx, p.x * S, (p.y - p.r) * S, p.r * 3.2, dark ? '#8d97a2' : C.ink3, lt * 0.38);
-          } else if (p.type === 'charge') {
-            inkBlob(ctx, p.x * S, p.y * S, 2.5, C.cyanHi, 0.85);
-          } else if (p.type === 'shock') {
-            ctx.save(); ctx.globalAlpha = lt * 0.72; ctx.strokeStyle = dark ? C.paper0 : C.ink1; ctx.lineWidth = p.big ? 4.5 : 2.8;
-            ctx.beginPath(); ctx.arc(p.x * S, p.y * S, p.r * S, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-          }
-        }
-        for (const im of sim.impacts) this.renderImpact(ctx, sim, im, im.x * S, im.y * S);
-        for (const n of sim.numbers) this.renderNumber(ctx, (n.x + 6) * S, n.y * S + 6, n.text, n.big, n.text.startsWith('-'), n.age, dark);
-        for (const t of sim.tags) this.renderTag(ctx, kx * S, (sim.floorY - 31 - t.age * 0.35) * S, t.text, t.age);
-
-        this.renderHpBar(ctx, Math.round(kx * S - 30 + ps.kJitter), Math.round((sim.floorY - 34 - sim.kH) * S), 60, 7, sim.kHp, sim.kGhost, fx, C.bamboo, C.bambooHi);
-        this.renderHpBar(ctx, Math.round(ex * S - 42 + ps.jitter), Math.round((sim.floorY - 60 - e.h) * S), 84, 9, e.hp, e.ghost, fx, C.red, C.redHi);
-      } else if (sim.view === 'topdown') {
-        const cy = Math.round(sim.H * 0.52) * S;
-        // 四角古铜香炉与袅袅青烟朱砂火芯
-        if (!dark) {
-          for (const b of sim.torches) {
-            const bx = b.x * S, by = b.y * S, fl = Math.sin(f * 0.14 + bx) * 3;
-            inkBlob(ctx, bx, by, 13, C.ink2, 0.3);
-            ctx.fillStyle = C.bronze; ctx.beginPath(); ctx.arc(bx, by, 10, 0, Math.PI * 2); ctx.fill();
-            ctx.strokeStyle = C.ink0; ctx.lineWidth = 2; ctx.stroke();
-            inkBlob(ctx, bx, by, 4.5, C.redHi, 0.85);
-            taperedStroke(ctx, [[bx, by - 3], [bx + fl, by - 14], [bx - fl * 0.7, by - 26]], 4, 2.5, 0.4, C.ink3, 0.28);
-          }
-        }
-        // 地面墨影
-        ctx.fillStyle = dark ? 'rgba(0,0,0,0.5)' : 'rgba(18,22,26,0.24)';
-        ctx.beginPath(); ctx.arc(kx * S, cy + 5, Math.max(12, (8 - sim.kH * 0.22) * S), 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.arc(ex * S, cy + 5, Math.max(18, (12.5 - e.h * 0.25) * S), 0, Math.PI * 2); ctx.fill();
-
-        for (const p of sim.particles) {
-          const lt = p.life / p.max;
-          if (p.type === 'shock') {
-            ctx.save(); ctx.globalAlpha = lt * 0.72; ctx.strokeStyle = dark ? C.paper0 : C.ink1; ctx.lineWidth = p.big ? 4.5 : 2.8;
-            ctx.beginPath(); ctx.arc(p.u * S, cy + p.v * S, p.r * S, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
-          } else if (p.type === 'dust') {
-            inkBlob(ctx, p.u * S, cy + p.v * S, p.r * 3.0, dark ? '#8d97a2' : C.ink3, lt * 0.35);
-          }
-        }
-        const ey = cy - e.h * 0.42 * S, ky = cy - sim.kH * 0.42 * S;
-        drawTaotieTopDown(ctx, ex * S + ps.jitter, ey, { sx: 1 - ps.st * 0.65, sy: 1 + ps.st * 0.85, lean: ps.lean, hurt: e.hurt > 0, walk: e.walk, raise: ps.raise, punch: ps.punch, flash: e.flash > 0, f });
-        drawSwordsmanTopDown(ctx, kx * S + ps.kJitter, ky, { pose: ps.pose, shear: ps.shear, angle: ps.angle, glow: ps.finCharge && f % 4 < 2, flash: sim.kFlash > 0, f });
-
-        if (fx.smear && ps.a && (ps.a.phase === 'active' || (ps.a.phase === 'recover' && ps.a.t < 4))) {
-          const alpha = ps.a.phase === 'active' ? 1 : 1 - ps.a.t / 4;
-          const to = ps.a.phase === 'active' ? ps.angle : ps.a.T.aEnd;
-          drawInkSwordArc(ctx, kx * S + ps.kJitter + 3, ky, 22, (ps.a.T.smearR + 3) * S, ps.a.T.aWind, to, alpha, ps.a.name, false);
-        }
-
-        for (const p of sim.particles) {
-          const lt = p.life / p.max;
-          if (p.type === 'spark') {
-            taperedStroke(ctx, [[p.pu * S, cy + (p.pv - p.pz * 0.32) * S], [p.u * S, cy + (p.v - p.z * 0.32) * S]], 2.6, 2, 0.4, (p.life % 4 === 0) ? C.red : (dark ? C.paper0 : C.ink0), Math.min(1, lt * 2));
-          } else if (p.type === 'chunk') {
-            if (p.z > 1) inkBlob(ctx, p.u * S, cy + p.v * S + 3, 2, C.ink0, 0.25);
-            inkBlob(ctx, p.u * S, cy + (p.v - p.z * 0.35) * S, (p.size + 1) * 1.6, C.ink1, Math.min(1, lt * 2));
-          } else if (p.type === 'charge') {
-            inkBlob(ctx, p.u * S, cy + p.v * S, 2.5, C.cyanHi, 0.85);
-          }
-        }
-        for (const im of sim.impacts) this.renderImpact(ctx, sim, im, im.u * S, cy - (im.z - 14) * 0.35 * S);
-        for (const n of sim.numbers) {
-          const ny = Math.max(18, Math.round(cy - 68 - (n.slotOff || 0) * 1.8 - (n.rise || 0) * S));
-          this.renderNumber(ctx, (n.u ?? n.x) * S, ny, n.text, n.big, n.text.startsWith('-'), n.age, dark);
-        }
-        for (const t of sim.tags) this.renderTag(ctx, kx * S, cy - 54 - t.age * 1.0, t.text, t.age);
-
-        this.renderHpBar(ctx, Math.round(kx * S - 30 + ps.kJitter), Math.round(cy + 42), 60, 7, sim.kHp, sim.kGhost, fx, C.bamboo, C.bambooHi);
-        this.renderHpBar(ctx, Math.round(ex * S - 42 + ps.jitter), Math.round(cy + 50), 84, 9, e.hp, e.ghost, fx, C.red, C.redHi);
       } else {
-        // 斜 45° 云海青崖论剑台
-        const { ox, oy } = isoOrigin(sim.W, sim.H);
-        const P = (u, v, z = 0) => isoProj(ox, oy, u, v, z);
-        const kpG = P(kx, 0, 0), epG = P(ex, 0, 0);
-        const kpA = P(kx, 0, sim.kH), epA = P(ex, 0, e.h);
+        ctx.fillStyle = C.paper0;
+        ctx.fillRect(-14, -10, CW + 28, CH + 20);
+      }
 
-        // 2:1 椭圆地面墨影
-        ctx.fillStyle = dark ? 'rgba(0,0,0,0.52)' : 'rgba(18,22,26,0.28)';
-        ctx.beginPath(); ctx.ellipse(kpG.x, kpG.y, Math.max(14, (9 - sim.kH * 0.24) * S), Math.max(7, (4.5 - sim.kH * 0.12) * S), 0, 0, Math.PI * 2); ctx.fill();
-        ctx.beginPath(); ctx.ellipse(epG.x, epG.y, Math.max(18, (13.5 - e.h * 0.26) * S), Math.max(9, (6.8 - e.h * 0.13) * S), 0, 0, Math.PI * 2); ctx.fill();
+      // 2. 终结技「万剑归宗」丝滑切入暗夜破境天象（精准公式 rgba(10,14,22,0.72*finK)）
+      if (finK > 0.01) {
+        ctx.fillStyle = `rgba(10, 14, 22, ${(0.72 * finK).toFixed(3)})`;
+        ctx.fillRect(-20, -20, CW + 40, CH + 40);
+      }
 
-        // 2:1 平面气浪与烟尘
+      // 3. 轻盈飘动的水墨山岚灵雾（背景层）
+      if (fxActive) {
+        this.renderMistLayer(ctx, CW, CH, state.time, dark);
+      }
+
+      // 4. 接地水墨投影（随腾空高度收缩变淡）
+      const shadowImg = getShadowSprite();
+      const kShScale = clamp(1 - sim.kH * 0.014, 0.45, 1);
+      const eShScale = clamp(1 - e.h * 0.014, 0.45, 1);
+      ctx.save();
+      ctx.globalAlpha = dark ? 0.85 : 0.72;
+      if (sim.view === 'topdown') {
+        ctx.drawImage(shadowImg, anc.heroG.x - 36 * kShScale, anc.heroG.y - 20 * kShScale, 72 * kShScale, 40 * kShScale);
+        ctx.drawImage(shadowImg, anc.taotieG.x - 52 * eShScale, anc.taotieG.y - 28 * eShScale, 104 * eShScale, 56 * eShScale);
+      } else {
+        ctx.drawImage(shadowImg, anc.heroG.x - 40 * kShScale, anc.heroG.y - 10 * kShScale, 80 * kShScale, 24 * kShScale);
+        ctx.drawImage(shadowImg, anc.taotieG.x - 58 * eShScale, anc.taotieG.y - 14 * eShScale, 116 * eShScale, 32 * eShScale);
+      }
+      ctx.restore();
+
+      // 5. 地面水墨震波与尘雾（位于角色脚下）
+      if (fx.particles) {
         for (const p of sim.particles) {
           const lt = p.life / p.max;
           if (p.type === 'shock') {
-            const sp = P(p.u, p.v, 0);
-            ctx.save(); ctx.globalAlpha = lt * 0.72; ctx.strokeStyle = dark ? C.paper0 : C.ink1; ctx.lineWidth = p.big ? 4 : 2.5;
-            ctx.beginPath(); ctx.ellipse(sp.x, sp.y, p.r * S, p.r * S * 0.5, 0, 0, Math.PI * 2); ctx.stroke(); ctx.restore();
+            ctx.save();
+            ctx.globalAlpha = lt * 0.78;
+            ctx.strokeStyle = dark ? C.qingHi : (p.big ? C.qingDark : C.ink1);
+            ctx.lineWidth = p.big ? 4.4 : 2.6;
+            if (sim.view === 'iso') {
+              const sp = isoProj(anc.ox, anc.oy, p.u, p.v, 0);
+              ctx.beginPath(); ctx.ellipse(sp.x, sp.y, p.r * S, p.r * S * 0.5, 0, 0, Math.PI * 2); ctx.stroke();
+            } else if (sim.view === 'topdown') {
+              const cy = Math.round(sim.H * 0.52) * S;
+              ctx.beginPath(); ctx.arc(p.u * S, cy + p.v * S, p.r * S, 0, Math.PI * 2); ctx.stroke();
+            } else {
+              ctx.beginPath(); ctx.ellipse(p.x * S, sim.floorY * S, p.r * S, p.r * S * 0.32, 0, 0, Math.PI * 2); ctx.stroke();
+            }
+            ctx.restore();
           } else if (p.type === 'dust') {
-            const sp = P(p.u, p.v, p.z);
-            ctx.save(); ctx.globalAlpha = lt * 0.36; ctx.fillStyle = dark ? '#8d97a2' : C.ink3;
-            ctx.beginPath(); ctx.ellipse(sp.x, sp.y, p.r * 3.4, p.r * 1.7, 0, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+            if (sim.view === 'iso') {
+              const sp = isoProj(anc.ox, anc.oy, p.u, p.v, p.z);
+              inkBlob(ctx, sp.x, sp.y, p.r * 3.0, dark ? '#8ca8b4' : C.ink3, lt * 0.34);
+            } else if (sim.view === 'topdown') {
+              const cy = Math.round(sim.H * 0.52) * S;
+              inkBlob(ctx, p.u * S, cy + p.v * S, p.r * 2.8, dark ? '#8ca8b4' : C.ink3, lt * 0.34);
+            } else {
+              inkBlob(ctx, p.x * S, (p.y - p.r) * S, p.r * 3.0, dark ? '#8ca8b4' : C.ink3, lt * 0.36);
+            }
           }
         }
+      }
 
-        // 深度排序：远处东北侧先画，近处西南侧后画
-        const drawBeast = () => drawTaotieIso(ctx, epA.x + ps.jitter, epA.y, { sx: 1 + ps.st, sy: 1 - ps.st * 0.75 + (e.hurt || ps.EA ? 0 : Math.sin(sim.simFrame * 0.08) * 0.03), lean: ps.lean, hurt: e.hurt > 0, walk: e.walk, raise: ps.raise, punch: ps.punch, flash: e.flash > 0, f });
-        const drawHero = () => drawSwordsmanIso(ctx, kpA.x + ps.kJitter, kpA.y, { pose: ps.pose, shear: ps.shear, angle: ps.angle, glow: ps.finCharge && f % 4 < 2, flash: sim.kFlash > 0, f });
-        if (epG.y <= kpG.y) { drawBeast(); drawHero(); } else { drawHero(); drawBeast(); }
+      // 6. 终结技蓄力剑阵 + 暗金旋转符环（位于角色后层）
+      if (ps.finCharge && fx.smear) {
+        const p = ps.a.t / ps.a.T.windup;
+        this.renderFinisherWindupAura(ctx, anc.heroCore.x, anc.heroCore.y, p, state.ringAngle, sim.view === 'iso');
+      }
 
-        // 倾斜 2:1 透视飞白剑气
-        if (fx.smear && ps.a && (ps.a.phase === 'active' || (ps.a.phase === 'recover' && ps.a.t < 4))) {
-          const alpha = ps.a.phase === 'active' ? 1 : 1 - ps.a.t / 4;
-          const to = ps.a.phase === 'active' ? ps.angle : ps.a.T.aEnd;
-          drawInkSwordArc(ctx, kpA.x + ps.kJitter + 6, kpA.y - 33, 20, (ps.a.T.smearR + 2) * S, ps.a.T.aWind, to, alpha, ps.a.name, true);
+      // 7. 饕餮反扑黑红煞气漩涡（蓄力与出爪前段）
+      const vortexK = Math.max(ps.raise, ps.punch * 0.72);
+      if (vortexK > 0.05 && fxActive) {
+        drawTaotieVortex(ctx, anc.taotieCore.x, anc.taotieCore.y, vortexK, state.time, sim.view === 'iso');
+      }
+
+      // 8. 护体四灵剑（后景半轨，depth < 0）
+      if (fxActive) {
+        for (const sw of state.spiritSwords) {
+          if (sw.depth < 0 && !sw.dartActive) {
+            drawQiRibbon(ctx, sw.trail, 0.72, 0.9);
+            drawSpiritSword(ctx, sw.x, sw.y, sw.ang, 32, 3.0, 0.85, false);
+          }
         }
+      }
 
+      // 9. 身法水墨残影（苍青剑修残影 / 黑红饕餮残影）
+      if (fx.smear) {
+        for (const g of state.ghosts) {
+          const gp = g.age / g.maxAge;
+          const ga = Math.pow(1 - gp, 1.5) * 0.44;
+          if (g.actor === 'hero') {
+            this.drawHeroSprite(ctx, sim.view, g.x - gp * 10, g.y, g.frameIdx, {
+              shear: g.shear, rot: g.rot, ghostAlpha: ga, time: state.time,
+            });
+          } else {
+            this.drawTaotieSprite(ctx, sim.view, g.x + gp * 8, g.y, g.frameIdx, {
+              lean: g.lean, st: g.st, ghostAlpha: ga * 0.85, time: state.time,
+            });
+          }
+        }
+      }
+
+      // 10. 角色本体渲染（斜 45° 按 groundY 深度排序；横版/俯视饕餮在后、剑修在前）
+      const heroLevitate = ps.finCharge && fxActive ? -easeOut(ps.a.t / ps.a.T.windup) * 7 : 0;
+      const drawTaotieActor = () => {
+        this.drawTaotieSprite(ctx, sim.view, anc.taotieA.x + ps.jitter, anc.taotieA.y, taotieFrame, {
+          lean: ps.lean,
+          st: ps.st,
+          raise: ps.raise,
+          punch: ps.punch,
+          flash: e.flash > 0 && fx.flash,
+          time: state.time,
+        });
+      };
+      const drawHeroActor = () => {
+        this.drawHeroSprite(ctx, sim.view, anc.heroA.x + ps.kJitter, anc.heroA.y + heroLevitate, heroFrame, {
+          shear: ps.shear,
+          rot: this.heroTopdownRot(ps),
+          st: fx.squash ? state.heroSt : 0,
+          flash: sim.kFlash > 0 && fx.flash,
+          charge: ps.finCharge && fx.flash && (f % 8 < 2),
+          time: state.time,
+        });
+      };
+
+      if (sim.view === 'iso') {
+        if (anc.taotieG.y <= anc.heroG.y) { drawTaotieActor(); drawHeroActor(); }
+        else { drawHeroActor(); drawTaotieActor(); }
+      } else {
+        drawTaotieActor();
+        drawHeroActor();
+      }
+
+      // 11. 护体四灵剑（前景半轨 + 轻击派出的穿刺飞剑）
+      if (fxActive) {
+        for (const sw of state.spiritSwords) {
+          if (sw.depth >= 0 || sw.dartActive) {
+            drawQiRibbon(ctx, sw.trail, sw.dartActive ? 1.0 : 0.92, sw.dartActive ? 1.35 : 1.0);
+            drawSpiritSword(ctx, sw.x, sw.y, sw.ang, sw.dartActive ? 42 : 34, sw.dartActive ? 3.8 : 3.2, 0.96, false);
+          }
+        }
+      }
+
+      // 12. 轻击青金穿刺流光束
+      if (fx.smear) {
+        for (const pr of state.pierces) {
+          const p = pr.age / pr.maxAge;
+          const fade = Math.pow(1 - p, 1.35);
+          const head = easeOut(clamp(p * 2.2, 0, 1));
+          const xh = lerp(pr.x0, pr.x1, head);
+          const yh = lerp(pr.y0, pr.y1, head);
+          taperedStroke(ctx, [[pr.x0, pr.y0], [xh, yh]], 1.2, 8.5 * (1 - p * 0.5), 1.6, C.qing, fade * 0.55);
+          taperedStroke(ctx, [[pr.x0, pr.y0], [xh, yh]], 0.8, 3.6 * (1 - p * 0.4), 0.8, C.goldHi, fade * 0.92);
+          taperedStroke(ctx, [[lerp(pr.x0, xh, 0.3), lerp(pr.y0, yh, 0.3)], [xh, yh]], 0.5, 2.0, 0.5, '#ffffff', fade * 0.95);
+        }
+      }
+
+      // 13. 14 帧丝滑渐隐飞白剑罡 + 重击青金巨剑虚影
+      if (fx.smear) {
+        for (const sl of state.slashes) {
+          drawSilkSwordQi(ctx, sl, sim.view === 'iso');
+        }
+      }
+
+      // 14. 终结技「万剑归宗」12 道巨型飞剑错峰贯穿
+      if (fx.smear && state.finisherSwords.length > 0) {
+        this.renderWanJianBarrage(ctx, state, anc, sim.view);
+      }
+
+      // 15. 饕餮反扑裂空三道黑红水墨妖爪痕
+      if (fx.smear) {
+        for (const cm of state.clawMarks) {
+          drawClawMarks(ctx, cm);
+        }
+      }
+
+      // 16. 飘散灵气墨点 + 仿真层水墨飞溅粒子（火花 / 墨团 / 聚气）
+      if (fxActive) {
+        for (const m of state.inkMotes) {
+          const lt = 1 - m.age / m.maxAge;
+          inkBlob(ctx, m.x, m.y, m.r * (0.6 + lt * 0.5), m.col, lt * 0.85);
+        }
+      }
+      if (fx.particles) {
+        const cy = Math.round(sim.H * 0.52) * S;
         for (const p of sim.particles) {
           const lt = p.life / p.max;
           if (p.type === 'spark') {
-            const s0 = P(p.pu, p.pv, p.pz), s1 = P(p.u, p.v, p.z);
-            taperedStroke(ctx, [[s0.x, s0.y], [s1.x, s1.y]], 2.6, 2, 0.4, (p.life % 4 === 0) ? C.red : (dark ? C.paper0 : C.ink0), Math.min(1, lt * 2));
+            const col = (p.life % 4 === 0) ? C.goldHi : (p.life % 3 === 0 ? C.qingHi : (dark ? C.paper0 : C.ink0));
+            if (sim.view === 'iso') {
+              const s0 = isoProj(anc.ox, anc.oy, p.pu, p.pv, p.pz);
+              const s1 = isoProj(anc.ox, anc.oy, p.u, p.v, p.z);
+              taperedStroke(ctx, [[s0.x, s0.y], [s1.x, s1.y]], 2.8, 2.0, 0.4, col, Math.min(1, lt * 2));
+            } else if (sim.view === 'topdown') {
+              taperedStroke(ctx, [[p.pu * S, cy + (p.pv - p.pz * 0.32) * S], [p.u * S, cy + (p.v - p.z * 0.32) * S]], 2.8, 2.0, 0.4, col, Math.min(1, lt * 2));
+            } else {
+              taperedStroke(ctx, [[p.px * S, p.py * S], [p.x * S, p.y * S]], 2.8, 2.0, 0.4, col, Math.min(1, lt * 2));
+            }
           } else if (p.type === 'chunk') {
-            const sg = P(p.u, p.v, 0), sa = P(p.u, p.v, p.z);
-            if (p.z > 1) inkBlob(ctx, sg.x, sg.y, 2, C.ink0, 0.28);
-            inkBlob(ctx, sa.x, sa.y, (p.size + 1) * 1.6, C.ink1, Math.min(1, lt * 2));
+            const col = (p.size > 1) ? C.ink0 : C.qingDark;
+            if (sim.view === 'iso') {
+              const sa = isoProj(anc.ox, anc.oy, p.u, p.v, p.z);
+              inkBlob(ctx, sa.x, sa.y, (p.size + 1) * 1.6, col, Math.min(1, lt * 2));
+            } else if (sim.view === 'topdown') {
+              inkBlob(ctx, p.u * S, cy + (p.v - p.z * 0.35) * S, (p.size + 1) * 1.6, col, Math.min(1, lt * 2));
+            } else {
+              inkBlob(ctx, p.x * S, p.y * S, (p.size + 1) * 1.6, col, Math.min(1, lt * 2));
+            }
           } else if (p.type === 'charge') {
-            const sp = P(p.u, p.v, p.z);
-            inkBlob(ctx, sp.x, sp.y, 2.5, C.cyanHi, 0.85);
+            if (sim.view === 'iso') {
+              const sp = isoProj(anc.ox, anc.oy, p.u, p.v, p.z);
+              inkBlob(ctx, sp.x, sp.y, 2.6, C.qingHi, 0.9);
+            } else if (sim.view === 'topdown') {
+              inkBlob(ctx, p.u * S, cy + p.v * S, 2.6, C.qingHi, 0.9);
+            } else {
+              inkBlob(ctx, p.x * S, p.y * S, 2.6, C.qingHi, 0.9);
+            }
           }
         }
-        for (const im of sim.impacts) {
-          const ip = P(im.u, 0, im.z);
-          this.renderImpact(ctx, sim, im, ip.x, ip.y);
-        }
-        for (const n of sim.numbers) {
-          const np = P(n.u ?? n.x, 0, n.z ?? 26);
-          const ny = Math.max(18, Math.round(np.y - 34 - (n.slotOff || 0) * 1.8 - (n.rise || 0) * S));
-          this.renderNumber(ctx, np.x, ny, n.text, n.big, n.text.startsWith('-'), n.age, dark);
-        }
-        for (const t of sim.tags) this.renderTag(ctx, kpA.x, Math.max(16, kpA.y - 84 - t.age * 1.0), t.text, t.age);
+      }
 
-        this.renderHpBar(ctx, Math.round(kpA.x - 30 + ps.kJitter), Math.max(8, Math.round(kpA.y - 84)), 60, 7, sim.kHp, sim.kGhost, fx, C.bamboo, C.bambooHi);
-        this.renderHpBar(ctx, Math.round(epA.x - 42 + ps.jitter), Math.max(8, Math.round(epA.y - 144)), 84, 9, e.hp, e.ghost, fx, C.red, C.redHi);
+      // 17. 水墨击花与十字破空斩痕
+      if (fx.spark) {
+        const cy = Math.round(sim.H * 0.52) * S;
+        for (const im of sim.impacts) {
+          if (sim.view === 'iso') {
+            const ip = isoProj(anc.ox, anc.oy, im.u, 0, im.z);
+            this.renderImpact(ctx, sim, im, ip.x, ip.y);
+          } else if (sim.view === 'topdown') {
+            this.renderImpact(ctx, sim, im, im.u * S, cy - (im.z - 14) * 0.35 * S);
+          } else {
+            this.renderImpact(ctx, sim, im, im.x * S, im.y * S);
+          }
+        }
+      }
+
+      // 18. 古风墨玉暗金血槽（清晰呈现 hpGhost 白金延迟残影，置于伤害数字之下防遮挡）
+      const cyTop = Math.round(sim.H * 0.52) * S;
+      if (sim.view === 'topdown') {
+        this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.min(CH - 22, Math.round(cyTop + 56)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
+        this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.min(CH - 22, Math.round(cyTop + 68)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
+      } else if (sim.view === 'iso') {
+        this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.max(10, Math.round(anc.heroA.y - 138)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
+        this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.max(10, Math.round(anc.taotieA.y - 142)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
+      } else {
+        this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.max(10, Math.round(anc.heroA.y - 150)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
+        this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.max(10, Math.round(anc.taotieA.y - 158)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
+      }
+
+      // 19. 伤害数字与输入缓冲标签（置于血槽之上保证清晰可读）
+      for (const n of sim.numbers) {
+        if (sim.view === 'iso') {
+          const np = isoProj(anc.ox, anc.oy, n.u ?? n.x, 0, n.z ?? 26);
+          const ny = Math.max(20, Math.round(np.y - 46 - (n.slotOff || 0) * 1.8 - (n.rise || 0) * S));
+          this.renderNumber(ctx, np.x, ny, n.text, n.big, n.text.startsWith('-'), n.age, dark);
+        } else if (sim.view === 'topdown') {
+          const ny = Math.max(20, Math.round(cyTop - 68 - (n.slotOff || 0) * 1.8 - (n.rise || 0) * S));
+          this.renderNumber(ctx, (n.u ?? n.x) * S, ny, n.text, n.big, n.text.startsWith('-'), n.age, dark);
+        } else {
+          this.renderNumber(ctx, (n.x + 6) * S, Math.max(20, n.y * S - 6), n.text, n.big, n.text.startsWith('-'), n.age, dark);
+        }
+      }
+      for (const t of sim.tags) {
+        if (sim.view === 'iso') {
+          this.renderTag(ctx, anc.heroA.x, Math.max(18, anc.heroA.y - 122 - t.age), t.text, t.age);
+        } else if (sim.view === 'topdown') {
+          this.renderTag(ctx, anc.heroA.x, Math.max(18, cyTop - 62 - t.age), t.text, t.age);
+        } else {
+          this.renderTag(ctx, anc.heroA.x, Math.max(18, anc.heroA.y - 134 - t.age), t.text, t.age);
+        }
       }
 
       ctx.restore();
-      this.renderOverlays(ctx, sim, CW, CH, finK, sim.view === 'iso');
+
+      // 20. 屏幕空间覆盖层（电影黑边 + 古篆朱印「万剑归宗」+ 闪白 + 受击边缘红晕 + 连斩）
+      this.renderOverlays(ctx, sim, state, CW, CH, finK, sim.view === 'iso');
     }
   }
 
-  global.InkFeel = { InkRenderer, PALETTE: C };
+  global.InkFeel = {
+    InkRenderer,
+    PALETTE: C,
+    LAYOUT,
+    assets: ASSETS,
+    whenReady: () => READY_PROMISE,
+  };
 })(typeof window !== 'undefined' ? window : globalThis);
