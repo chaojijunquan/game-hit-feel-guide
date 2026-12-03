@@ -72,6 +72,20 @@
         if (d >= r0 && d <= r1) this.px(cx + x, cy + y, ci, a);
       }
     }
+    ellipseDisc(cx, cy, rx, ry, ci, a) {
+      if (rx <= 0 || ry <= 0) return;
+      const RX = Math.ceil(rx), RY = Math.ceil(ry);
+      for (let y = -RY; y <= RY; y++) for (let x = -RX; x <= RX; x++) {
+        if ((x * x) / (rx * rx) + (y * y) / (ry * ry) <= 1.05) this.px(cx + x, cy + y, ci, a);
+      }
+    }
+    ellipseRing(cx, cy, r0, r1, yScale, ci, a) {
+      const RX = Math.ceil(r1), RY = Math.ceil(r1 * yScale) + 1;
+      for (let y = -RY; y <= RY; y++) for (let x = -RX; x <= RX; x++) {
+        const d = Math.hypot(x, y / yScale);
+        if (d >= r0 && d <= r1) this.px(cx + x, cy + y, ci, a);
+      }
+    }
     // Crescent sweep between angles (degrees, 0 = right, 90 = up). colorAt(radialT, sweepT) -> [ci, alpha] | null
     crescent(cx, cy, rIn, rOut, aFrom, aTo, colorAt) {
       const lo = Math.min(aFrom, aTo), span = Math.abs(aTo - aFrom);
@@ -84,6 +98,26 @@
         const rel = (((ang - lo) % 360) + 360) % 360;
         if (rel > span) continue;
         // sweepT: 0 at the start of the swing, 1 at the blade tip
+        const sweepT = aFrom > aTo ? 1 - rel / span : rel / span;
+        const c = colorAt((d - rIn) / (rOut - rIn), sweepT);
+        if (c) this.px(cx + x, cy + y, c[0], c[1]);
+      }
+    }
+    // Foreshortened tilted crescent for 2:1 isometric slash arcs
+    isoCrescent(cx, cy, rIn, rOut, aFrom, aTo, tiltDeg, yScale, colorAt) {
+      const lo = Math.min(aFrom, aTo), span = Math.abs(aTo - aFrom);
+      if (span < 1) return;
+      const rad = -tiltDeg * Math.PI / 180;
+      const cs = Math.cos(rad), sn = Math.sin(rad);
+      const R = Math.ceil(rOut) + 2;
+      for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) {
+        const rx = x * cs - y * sn;
+        const ry = (x * sn + y * cs) / yScale;
+        const d = Math.hypot(rx, ry);
+        if (d < rIn || d > rOut) continue;
+        const ang = Math.atan2(-ry, rx) * 180 / Math.PI;
+        const rel = (((ang - lo) % 360) + 360) % 360;
+        if (rel > span) continue;
         const sweepT = aFrom > aTo ? 1 - rel / span : rel / span;
         const c = colorAt((d - rIn) / (rOut - rIn), sweepT);
         if (c) this.px(cx + x, cy + y, c[0], c[1]);
@@ -299,6 +333,163 @@
     mask.outline(K);
   }
 
+  // ---- top-down 90° sprites (48x48 mask, centre at 24,24)
+  function drawKnightTopDown(mask, s) {
+    mask.clear();
+    const cx = 24, cy = 24, lunge = s.pose === 'lunge' ? 2 : 0, sh = s.shear || 0;
+    // flowing crimson cape trailing behind (-x)
+    const capeX = cx - 10 - lunge - Math.max(0, -sh);
+    mask.tri(cx - 1, cy - 5, cx - 1, cy + 5, capeX, cy - 5 + sh * 0.6, RED);
+    mask.tri(cx - 1, cy + 5, capeX, cy - 5 + sh * 0.6, capeX - 1, cy + 5 + sh * 0.6, RED);
+    mask.tri(cx - 2, cy - 1, capeX + 1, cy + 1 + sh * 0.5, capeX + 1, cy + 4 + sh * 0.5, PURPLE);
+    // boots peeking on lunge
+    if (lunge) {
+      mask.rect(cx + 4, cy - 4, 3, 2, GRAY);
+      mask.rect(cx - 4, cy + 3, 3, 2, DGRAY);
+    }
+    // armored shoulders spanning N-S
+    mask.ellipse(cx + lunge * 0.4, cy, 4.6, 6.8, BLUE, NAVY);
+    mask.ellipse(cx + lunge * 0.4, cy - 6.2, 3.2, 2.5, LGRAY, GRAY, WHITE);
+    mask.ellipse(cx + lunge * 0.4, cy + 6.2, 3.2, 2.5, LGRAY, GRAY, WHITE);
+    mask.rect(cx - 1 + lunge * 0.4, cy - 5, 2, 10, YELLOW);
+    // overhead round helmet dome + east cyan visor
+    const hx = cx + 1 + lunge * 0.5 + sh * 0.3;
+    mask.ellipse(hx, cy, 4.3, 4.3, LGRAY, GRAY, WHITE);
+    mask.line(hx + 3, cy - 2, hx + 3, cy + 2, CYAN);
+    mask.set(hx + 4, cy, CYAN);
+    // horizontal overhead broadsword sweep
+    const a = s.angle * Math.PI / 180, dx = Math.cos(a), dy = -Math.sin(a);
+    const shx = cx + 1 + lunge * 0.4, shy = cy;
+    const gx = shx + dx * 6, gy = shy + dy * 6;
+    const px = -dy, py = dx;
+    mask.line(shx + dx * 3, shy + dy * 3, gx, gy, GRAY);
+    mask.line(gx - px * 2.5, gy - py * 2.5, gx + px * 2.5, gy + py * 2.5, YELLOW);
+    const len = s.blade || 15;
+    mask.line(gx + dx, gy + dy, gx + dx * len, gy + dy * len, WHITE);
+    mask.line(gx + dx + px, gy + dy + py, gx + dx * (len - 1) + px, gy + dy * (len - 1) + py, LGRAY);
+    mask.set(gx - dx * 1.4, gy - dy * 1.4, YELLOW);
+    if (s.glow) mask.set(gx + dx * len, gy + dy * len, CYAN);
+    mask.outline(K);
+  }
+
+  function drawBruteTopDown(mask, s) {
+    mask.clear();
+    const cx = 24, cy = 24;
+    const sx = 1 - s.st * 0.65, sy = 1 + s.st * 0.85;
+    const lean = s.lean || 0, raise = s.raise || 0, punch = s.punch || 0;
+    const step = s.walk ? (Math.floor(s.walk / 6) % 2 ? 1.5 : -1.5) : 0;
+    const bx = cx + lean * 0.45;
+    // north & south arms + fists (south arm winds back then punches west)
+    mask.ellipse(bx - 2 + step, cy - 11.2 * sy, 4.2, 3.2, TEAL, DGRAY);
+    const rx = bx - 2 + raise * 4.5 - punch * 10;
+    const ry = cy + 10.5 * sy - punch * 4.5;
+    mask.ellipse(rx + 2, ry + 0.5, 4.4, 3.2, GREEN, TEAL);
+    mask.ellipse(rx - 2 - punch * 2, ry, 3.6 + punch * 0.6, 3.6 + punch * 0.6, GREEN, TEAL, LIME);
+    // broad green back + shoulder hump
+    mask.ellipse(bx, cy, 9.8 * sx, 11.5 * sy, GREEN, TEAL, LIME);
+    // dorsal steel armor plate + gold spine studs
+    mask.ellipse(bx + 2.2 * sx, cy, 5.8 * sx, 7.6 * sy, GRAY, DGRAY, LGRAY);
+    mask.set(bx + 2 * sx, cy - 3, YELLOW);
+    mask.set(bx + 2 * sx, cy, YELLOW);
+    mask.set(bx + 2 * sx, cy + 3, YELLOW);
+    // overhead horned head facing west (-x)
+    const hx = bx - 6.8 * sx + lean * 0.45, hy = cy;
+    mask.ellipse(hx, hy, 5.0, 5.4, GREEN, TEAL, LIME);
+    mask.tri(hx - 1, hy - 4, hx - 7, hy - 9, hx - 4, hy - 2, LGRAY);
+    mask.tri(hx - 1, hy + 4, hx - 7, hy + 9, hx - 4, hy + 2, LGRAY);
+    mask.set(hx - 6, hy - 8, WHITE);
+    mask.set(hx - 6, hy + 8, WHITE);
+    if (s.hurt) {
+      mask.line(hx - 4, hy - 2, hx - 2, hy - 1, WHITE);
+      mask.line(hx - 4, hy + 2, hx - 2, hy + 1, WHITE);
+    } else {
+      mask.rect(hx - 4, hy - 3, 2, 2, ORANGE); mask.set(hx - 4, hy - 3, YELLOW);
+      mask.rect(hx - 4, hy + 1, 2, 2, ORANGE); mask.set(hx - 4, hy + 2, YELLOW);
+    }
+    mask.outline(K);
+  }
+
+  // ---- isometric 45° (2:1) sprites (60x58 knight, 60x56 brute)
+  function drawKnightIso(mask, s) {
+    mask.clear();
+    const ox = 30, oy = 47;
+    const lunge = s.pose === 'lunge' ? 1 : 0, sh = s.shear || 0;
+    // staggered 2:1 boots (back-left SW, front-right NE)
+    mask.rect(ox - 6 - lunge, oy - 3, 4, 4, DGRAY);
+    mask.rect(ox - 6 - lunge, oy, 5, 2, GRAY);
+    mask.rect(ox + 1 + lunge * 2, oy - 5 - lunge, 4, 4, DGRAY);
+    mask.rect(ox + 1 + lunge * 2, oy - 2 - lunge, 5, 2, LGRAY);
+    // 3/4 blue armored torso facing NE
+    const tx = ox + sh * 0.5, ty = oy - 9;
+    mask.ellipse(tx, ty, 5.5, 6.2, BLUE, NAVY, SKY);
+    mask.rect(tx - 4, ty + 2, 9, 2, DGRAY);
+    mask.set(tx + 1, ty + 2, YELLOW);
+    // gold pauldrons
+    mask.ellipse(tx - 4, ty - 4, 2.5, 2.2, YELLOW, ORANGE);
+    mask.ellipse(tx + 4, ty - 5, 2.5, 2.2, YELLOW, ORANGE);
+    // red cape draped over back-left (SW)
+    mask.tri(tx - 3, ty - 4, tx + 1, ty - 2, tx - 10 - lunge, ty + 8, RED);
+    mask.tri(tx - 3, ty - 4, tx - 10 - lunge, ty + 8, tx - 6 - lunge, ty + 10, PURPLE);
+    // elevated 3/4 helmet crown + NE cyan visor peek
+    const hx = tx + 1 + sh * 0.3, hy = ty - 9;
+    mask.ellipse(hx, hy, 4.6, 4.4, LGRAY, GRAY, WHITE);
+    mask.line(hx + 2, hy - 1, hx + 4, hy - 2, CYAN);
+    mask.set(hx + 3, hy, CYAN);
+    // isometric foreshortened sword swinging from right shoulder
+    const a = s.angle * Math.PI / 180;
+    const dx = Math.cos(a) * 0.92, dy = -Math.sin(a) * 0.58 - Math.cos(a) * 0.32;
+    const shx = tx + 3, shy = ty - 2;
+    const gx = shx + dx * 4.5, gy = shy + dy * 4.5;
+    const px = -dy, py = dx;
+    mask.line(shx, shy, gx, gy, GRAY);
+    mask.line(gx - px * 2.2, gy - py * 2.2, gx + px * 2.2, gy + py * 2.2, YELLOW);
+    const len = s.blade || 14;
+    mask.line(gx + dx, gy + dy, gx + dx * len, gy + dy * len, WHITE);
+    mask.line(gx + dx + px, gy + dy + py, gx + dx * (len - 1) + px, gy + dy * (len - 1) + py, LGRAY);
+    mask.set(gx - dx * 1.4, gy - dy * 1.4, YELLOW);
+    if (s.glow) mask.set(gx + dx * len, gy + dy * len, CYAN);
+    mask.outline(K);
+  }
+
+  function drawBruteIso(mask, s) {
+    mask.clear();
+    const fx = 30, fb = 50, sx = s.sx, sy = s.sy, lean = s.lean || 0;
+    const step = s.walk ? (Math.floor(s.walk / 6) % 2 ? 1 : -1) : 0;
+    const bx = fx + lean * 0.35, by = fb - 8 - 10 * sy;
+    // back-right arm (NE side)
+    mask.ellipse(bx + 10.5 * sx, by - 1, 4, 6.5 * sy, TEAL, DGRAY);
+    // staggered 2:1 legs (back-right NE higher, front-left SW lower)
+    mask.rect(fx + 3, fb - 9 + (step < 0 ? -1 : 0), 5, 7, TEAL);
+    mask.rect(fx + 2, fb - 3, 7, 2, DGRAY);
+    mask.rect(fx - 9, fb - 6 + (step > 0 ? -1 : 0), 5, 7, TEAL);
+    mask.rect(fx - 10, fb, 7, 2, DGRAY);
+    // 45° top-lit hunched body + SW armor plate
+    mask.ellipse(bx, by, 13 * sx, 11 * sy, GREEN, TEAL, LIME);
+    mask.ellipse(bx - 3, by + 2.5 * sy, 7.5 * sx, 6.2 * sy, GRAY, DGRAY, LGRAY);
+    mask.set(bx - 5, by + 1, YELLOW); mask.set(bx, by + 1.5, YELLOW);
+    mask.rect(bx - 9 * sx, by + 6.5 * sy, 14 * sx, 2, DGRAY);
+    // head glaring SW down-left toward knight
+    const hx = bx - 5.5 + lean, hy = by - 10 * sy - 2;
+    mask.ellipse(hx, hy, 6.8, 5.8, GREEN, TEAL, LIME);
+    mask.tri(hx - 4, hy - 4, hx - 9, hy - 11, hx - 1, hy - 5, LGRAY);
+    mask.tri(hx + 3, hy - 5, hx + 8, hy - 11, hx + 6, hy - 3, LGRAY);
+    mask.set(hx - 8, hy - 10, WHITE); mask.set(hx + 7, hy - 10, WHITE);
+    if (s.hurt) {
+      mask.line(hx - 6, hy - 1, hx - 3, hy, WHITE);
+      mask.rect(hx - 6, hy + 2, 3, 2, K);
+    } else {
+      mask.rect(hx - 6, hy - 1, 2, 2, ORANGE); mask.set(hx - 6, hy - 1, YELLOW);
+      mask.rect(hx - 2, hy, 2, 2, ORANGE); mask.set(hx - 2, hy, YELLOW);
+    }
+    // front smash arm + fist punching SW (-x, +y)
+    const raise = s.raise || 0, punch = s.punch || 0;
+    const ax = bx - 12 * sx + lean * 0.4 + raise * 4 - punch * 8;
+    const fy = by + 7 * sy - raise * 12 + punch * 3;
+    mask.ellipse(ax, by + 1 - raise * 4 + punch, 4, 6.8 * sy, GREEN, TEAL);
+    mask.ellipse(ax - 1 - punch * 3, fy, 3.8 + punch * 0.6, 3.8 + punch * 0.6, GREEN, TEAL, LIME);
+    mask.outline(K);
+  }
+
   // ---------------------------------------------------------------- tuning tables
   const TIERS = {
     light: { label: 'LIGHT', windup: 4, active: 3, recover: 12, aWind: 115, aEnd: -40, lunge: 6, back: 1, reach: 60, dash: 18, dmg: 12, hitstop: 2, flash: 2, trauma: 0.22, kbx: 1.6, kby: 0, hurt: 10, sparks: 6, chunks: 0, smearR: 20, shock: false, squash: 0.12 },
@@ -376,6 +567,163 @@
     return pillars.map((p) => p + 6);
   }
 
+  function paintTopDownBackground(fb) {
+    const W = fb.w, H = fb.h;
+    const cx = Math.round(W * 0.52), cy = Math.round(H * 0.52);
+    fb.clear(K);
+    // sunken stone arena floor (14x14 tiles)
+    for (let y = 12; y < H - 11; y++) {
+      for (let x = 12; x < W - 13; x++) {
+        const mortar = (x - 12) % 14 === 0 || (y - 12) % 14 === 0;
+        const tx = Math.floor((x - 12) / 14), ty = Math.floor((y - 12) / 14);
+        const checker = (tx + ty) % 2 === 0;
+        let c = mortar ? NAVY : (checker ? DGRAY : ((x + y) % 4 === 0 ? NAVY : DGRAY));
+        if (x < 14 || y < 14) c = K;
+        else if (x === 14 || y === 14) c = NAVY;
+        else if (x > W - 16 || y > H - 14) c = NAVY;
+        fb.px(x, y, c);
+      }
+    }
+    // central circular arena rune (gives strong spatial reference for X/Y planar shake & knockback)
+    fb.ring(cx, cy, 24, 26, BLUE, 0.55);
+    fb.ring(cx, cy, 10, 11.4, BLUE, 0.45);
+    fb.line(cx - 24, cy, cx + 24, cy, NAVY, 0.65);
+    fb.line(cx, cy - 24, cx, cy + 24, NAVY, 0.65);
+    // surrounding beveled stone border walls
+    const drawWall = (x0, y0, w, h) => {
+      for (let y = y0; y < y0 + h; y++) {
+        for (let x = x0; x < x0 + w; x++) {
+          const mortar = x % 14 === 0 || y % 10 === 0;
+          fb.px(x, y, mortar ? K : DGRAY);
+        }
+      }
+    };
+    drawWall(0, 0, W, 12);
+    drawWall(0, H - 11, W, 11);
+    drawWall(0, 12, 12, H - 23);
+    drawWall(W - 13, 12, 13, H - 23);
+    // crisp inner wall lip bevels
+    fb.rect(11, 11, W - 23, 1, LGRAY);
+    fb.rect(11, 10, W - 23, 1, GRAY);
+    fb.rect(11, H - 11, W - 23, 1, GRAY);
+    fb.rect(11, 11, 1, H - 22, LGRAY);
+    fb.rect(W - 13, 11, 1, H - 22, GRAY);
+    // four corner braziers
+    return [
+      { x: 20, y: 20 },
+      { x: W - 21, y: 20 },
+      { x: 20, y: H - 20 },
+      { x: W - 21, y: H - 20 },
+    ];
+  }
+
+  function isoOrigin(W, H) {
+    return { ox: Math.round(W * 0.48), oy: Math.round(H * 0.70) };
+  }
+  function isoProject(ox, oy, u, v, z = 0) {
+    return {
+      x: ox + (u - 115) * 0.70 + v * 0.70,
+      y: oy - (u - 115) * 0.35 + v * 0.35 - z * 0.85,
+    };
+  }
+
+  function paintIsoBackground(fb) {
+    const W = fb.w, H = fb.h;
+    const { ox, oy } = isoOrigin(W, H);
+    const uMax = 184;
+    fb.clear(K);
+    // front-left (SW: u=20) & front-right (SE: v=42) 3D platform cliff thickness
+    for (let v = -42; v <= 42; v += 0.5) {
+      const p = isoProject(ox, oy, 20, v, 0);
+      for (let dz = 0; dz < 8; dz++) {
+        const mortar = dz === 4 || Math.floor(v + 42) % 18 === 0;
+        fb.px(p.x, p.y + dz, mortar ? K : (dz < 2 ? DGRAY : NAVY));
+      }
+    }
+    for (let u = 20; u <= uMax; u += 0.5) {
+      const p = isoProject(ox, oy, u, 42, 0);
+      for (let dz = 0; dz < 8; dz++) {
+        const mortar = dz === 4 || Math.floor(u - 20) % 18 === 0;
+        fb.px(p.x, p.y + dz, mortar ? K : (dz < 2 ? NAVY : K));
+      }
+    }
+    // inverse-mapped 2:1 diamond floor tiles (u in [20, uMax], v in [-42, 42])
+    for (let py = 0; py < H; py++) {
+      for (let px = 0; px < W; px++) {
+        const dx = px - ox, dy = py - oy;
+        const du = 0.5 * (dx / 0.70 - dy / 0.35);
+        const dv = 0.5 * (dx / 0.70 + dy / 0.35);
+        const u = 115 + du, v = dv;
+        if (u < 20 || u > uMax || v < -42 || v > 42) continue;
+        const mu = (u - 20) % 18, mv = (v + 42) % 18;
+        const mortar = mu < 1.25 || mv < 1.25;
+        const tu = Math.floor((u - 20) / 18), tv = Math.floor((v + 42) / 18);
+        const rim = u < 21.8 || v > 40.2;
+        const wallShade = v < -37 || u > uMax - 6;
+        const manh = Math.abs(u - 104) + Math.abs(v);
+        let c;
+        if (rim) c = LGRAY;
+        else if (mortar) c = wallShade ? K : NAVY;
+        else if (manh >= 16 && manh <= 18.6) c = BLUE;
+        else if (manh >= 6.5 && manh <= 8.5) c = TEAL;
+        else if (wallShade) c = NAVY;
+        else c = (tu + tv) % 2 === 0 ? DGRAY : ((px + py) % 3 === 0 ? GRAY : DGRAY);
+        fb.px(px, py, c);
+      }
+    }
+    // NW back-left wall (v = -42, u in [20..uMax], lit side)
+    for (let u = 20; u <= uMax; u += 0.5) {
+      const base = isoProject(ox, oy, u, -42, 0);
+      const isPillar = Math.abs(u - 30) < 4 || Math.abs(u - 104) < 4 || Math.abs(u - (uMax - 6)) < 4;
+      const inBanner = u >= 88 && u <= 100;
+      const wallH = isPillar ? 24 : 21;
+      for (let dz = 0; dz <= wallH; dz++) {
+        const y = base.y - dz;
+        let c;
+        if (dz >= wallH - 1) c = LGRAY;
+        else if (dz === wallH - 2) c = GRAY;
+        else if (isPillar) c = (Math.abs(u - 30) < 1.5 || Math.abs(u - 104) < 1.5 || Math.abs(u - (uMax - 6)) < 1.5) ? GRAY : DGRAY;
+        else if (inBanner && dz >= 5 && dz <= 17) {
+          const inset = dz < 8 ? (8 - dz) * 1.4 : 0;
+          if (Math.abs(u - 94) <= 6 - inset) {
+            c = (dz >= 11 && dz <= 14 && Math.abs(u - 94) < 2) ? YELLOW : (u > 97 ? PURPLE : RED);
+          } else c = DGRAY;
+        } else {
+          const course = Math.floor(dz / 5);
+          const off = course % 2 ? 7 : 0;
+          const mortar = dz % 5 === 0 || Math.floor(u + off) % 14 === 0;
+          c = mortar ? NAVY : (dz > 12 ? GRAY : DGRAY);
+        }
+        fb.px(base.x, y, c);
+      }
+    }
+    // NE back-right wall (u = uMax, v in [-42..42], shaded side — brute slams into this wall!)
+    for (let v = -42; v <= 42; v += 0.5) {
+      const base = isoProject(ox, oy, uMax, v, 0);
+      const isPillar = Math.abs(v + 38) < 4 || Math.abs(v - 38) < 4;
+      const wallH = isPillar ? 24 : 21;
+      for (let dz = 0; dz <= wallH; dz++) {
+        const y = base.y - dz;
+        let c;
+        if (dz >= wallH - 1) c = GRAY;
+        else if (dz === wallH - 2) c = DGRAY;
+        else if (isPillar) c = DGRAY;
+        else {
+          const course = Math.floor(dz / 5);
+          const off = course % 2 ? 7 : 0;
+          const mortar = dz % 5 === 0 || Math.floor(v + 50 + off) % 14 === 0;
+          c = mortar ? K : (dz > 12 ? DGRAY : NAVY);
+        }
+        fb.px(base.x, y, c);
+      }
+    }
+    return [
+      isoProject(ox, oy, 62, -41, 13),
+      isoProject(ox, oy, 142, -41, 13),
+      isoProject(ox, oy, uMax - 1, -4, 13),
+    ];
+  }
+
   const DARKER = { [K]: K, [PURPLE]: K, [RED]: PURPLE, [ORANGE]: RED, [YELLOW]: ORANGE, [LIME]: GREEN, [GREEN]: TEAL, [TEAL]: NAVY,
     [NAVY]: K, [BLUE]: NAVY, [SKY]: BLUE, [CYAN]: SKY, [WHITE]: LGRAY, [LGRAY]: GRAY, [GRAY]: DGRAY, [DGRAY]: NAVY };
   function darkCopy(src) {
@@ -390,16 +738,25 @@
     constructor(opts = {}) {
       this.W = opts.width || 256;
       this.H = opts.height || 96;
+      this.view = opts.view || 'side';
       this.floorY = opts.floorY || this.H - 14;
+      this.wallX = this.view === 'iso' ? this.W - 44 : (this.view === 'topdown' ? this.W - 24 : this.W - 22);
       this.fb = new FB(this.W, this.H);
       this.bg = new FB(this.W, this.H);
-      this.torches = paintBackground(this.bg, this.floorY, opts.seed || 7);
+      if (this.view === 'topdown') this.torches = paintTopDownBackground(this.bg);
+      else if (this.view === 'iso') this.torches = paintIsoBackground(this.bg);
+      else this.torches = paintBackground(this.bg, this.floorY, opts.seed || 7);
       this.bgDark = darkCopy(this.bg);
       this.fx = Object.assign({}, FX_ON, opts.fx || {});
       this.rng = rng32(opts.seed || 7);
-      this.kMask = new Mask(60, 58);
-      this.eMask = new Mask(60, 56);
-      this.knightHome = opts.knightX ?? Math.round(this.W * 0.32);
+      if (this.view === 'topdown') {
+        this.kMask = new Mask(48, 48);
+        this.eMask = new Mask(48, 48);
+      } else {
+        this.kMask = new Mask(60, 58);
+        this.eMask = new Mask(60, 56);
+      }
+      this.knightHome = opts.knightX ?? Math.round(this.W * (this.view === 'iso' ? 0.30 : 0.32));
       this.enemyHome = opts.enemyX ?? this.knightHome + 44;
       this.showHud = opts.hud !== false;
       this.approach = opts.approach !== false;
@@ -495,7 +852,7 @@
       this.shakeX = Math.round(rx); this.shakeY = Math.round(ry);
       for (const im of this.impacts) im.age++;
       this.impacts = this.impacts.filter((im) => im.age < 14);
-      for (const n of this.numbers) { n.age++; n.y -= Math.max(0.15, 1.1 - n.age * 0.07); }
+      for (const n of this.numbers) { n.age++; const stepY = Math.max(0.15, 1.1 - n.age * 0.07); n.y -= stepY; n.rise = (n.rise || 0) + stepY; }
       this.numbers = this.numbers.filter((n) => n.age < 46);
       for (const t of this.tags) t.age++;
       this.tags = this.tags.filter((t) => t.age < 34);
@@ -580,13 +937,14 @@
       if (fx.squash) { e.st = T.squash; e.stv = 0; }
       if (fx.shake !== 'none') this.trauma = Math.min(1, this.trauma + T.trauma * fx.shakeScale * (fx.wcag ? 0.3 : 1));
       const cx = e.x - 13, cy = this.floorY - 19 - e.h;
-      if (fx.spark) this.impacts.push({ x: cx, y: cy, age: 0, tier: name });
-      if (fx.particles) this.spawnHitParticles(cx, cy, T);
+      if (fx.spark) this.impacts.push({ x: cx, y: cy, u: e.x - 11, z: 14 + e.h, age: 0, tier: name });
+      if (fx.particles) this.spawnHitParticles(cx, cy, T, 1, undefined, undefined, e.x - 11, 14 + e.h);
       if (fx.numbers) {
         const liveNums = this.numbers.filter((n) => n.age < 26);
         const baseY = this.floorY - 46 - e.h;
         const ny = liveNums.length ? Math.min(baseY, Math.min(...liveNums.map((n) => n.y)) - 17) : baseY;
-        this.numbers.push({ x: e.x - 6 + (liveNums.length % 2 ? 6 : 0), y: ny, text: T.finisher ? T.dmg + '!' : String(T.dmg), age: 0, ci: name === 'light' ? WHITE : YELLOW, big: name !== 'light' });
+        const slotOff = liveNums.length * 10;
+        this.numbers.push({ x: e.x - 6 + (liveNums.length % 2 ? 6 : 0), y: ny, u: e.x + (liveNums.length % 2 ? 4 : -4), z: 26 + e.h, slotOff, rise: 0, text: T.finisher ? T.dmg + '!' : String(T.dmg), age: 0, ci: name === 'light' ? WHITE : YELLOW, big: name !== 'light' });
         this.combo++; this.comboTimer = 100; this.comboPop = 5;
       }
       if (T.finisher && fx.finisherFx && !fx.wcag) { this.finFx = 34; this.finFxLen = 34; this.screenFlash = 2; this.slowmo = 16; }
@@ -665,10 +1023,10 @@
       }
       if (fx.shake !== 'none') this.trauma = Math.min(1, this.trauma + ET.trauma * fx.shakeScale * (fx.wcag ? 0.3 : 1));
       const cx = kx + 5, cy = this.floorY - 14 - this.kH;
-      if (fx.spark) this.impacts.push({ x: cx, y: cy, age: 0, tier: 'player' });
-      if (fx.particles) this.spawnHitParticles(cx, cy, { sparks: ET.sparks, chunks: ET.chunks, shock: true }, -1, [WHITE, ORANGE, ORANGE, RED], [LGRAY, GRAY, BLUE, NAVY]);
+      if (fx.spark) this.impacts.push({ x: cx, y: cy, u: kx + 5, z: 12 + this.kH, age: 0, tier: 'player' });
+      if (fx.particles) this.spawnHitParticles(cx, cy, { sparks: ET.sparks, chunks: ET.chunks, shock: true }, -1, [WHITE, ORANGE, ORANGE, RED], [LGRAY, GRAY, BLUE, NAVY], kx + 5, 12 + this.kH);
       if (fx.numbers) {
-        this.numbers.push({ x: kx - 6, y: this.floorY - 50 - this.kH, text: '-' + ET.shown, age: 0, ci: ORANGE, big: true });
+        this.numbers.push({ x: kx - 6, y: this.floorY - 50 - this.kH, u: kx - 4, z: 24 + this.kH, slotOff: 0, rise: 0, text: '-' + ET.shown, age: 0, ci: ORANGE, big: true });
         this.combo = 0; this.comboTimer = 0;
       }
       if (fx.hurtEdge) this.hurtEdge = fx.wcag ? 0.6 : 1;
@@ -709,7 +1067,7 @@
         }
       }
       e.x += e.vx;
-      const wall = this.W - 22;
+      const wall = this.wallX;
       if (e.x > wall) {
         e.x = wall;
         if (e.vx > 1.2) {
@@ -728,33 +1086,37 @@
       if (e.ghostDelay > 0) e.ghostDelay--; else if (e.ghost > e.hp) e.ghost = Math.max(e.hp, e.ghost - 0.012);
       if (e.respawn > 0 && --e.respawn === 0) { e.hp = 1; e.ghost = 1; }
     }
-    spawnHitParticles(cx, cy, T, dir = 1, sparkCols = [WHITE, YELLOW, YELLOW, ORANGE], chunkCols = [GRAY, LGRAY, GREEN, TEAL]) {
+    spawnHitParticles(cx, cy, T, dir = 1, sparkCols = [WHITE, YELLOW, YELLOW, ORANGE], chunkCols = [GRAY, LGRAY, GREEN, TEAL], cu = cx, cz = 14) {
       const r = this.rng;
       for (let i = 0; i < T.sparks; i++) {
         const ang = (-0.9 + r() * 1.5) + (r() < 0.25 ? Math.PI : 0) * 0.25;
         const sp = 1.6 + r() * (T.finisher ? 4.2 : 3.0);
         const life = 10 + Math.floor(r() * 14);
-        this.particles.push({ type: 'spark', x: cx, y: cy, px: cx, py: cy, vx: Math.cos(ang) * sp * dir, vy: -Math.sin(ang) * sp - 0.6, g: 0.12, life, max: life, ci: sparkCols[i % 4] });
+        const vu = Math.cos(ang) * sp * dir, vv = (r() * 2 - 1) * sp * 0.85, vz = Math.abs(Math.sin(ang)) * sp * 0.75 + 0.5;
+        this.particles.push({ type: 'spark', x: cx, y: cy, px: cx, py: cy, vx: Math.cos(ang) * sp * dir, vy: -Math.sin(ang) * sp - 0.6, u: cu, v: 0, z: cz, pu: cu, pv: 0, pz: cz, vu, vv, vz, g: 0.12, life, max: life, ci: sparkCols[i % 4] });
       }
       for (let i = 0; i < T.chunks; i++) {
         const ang = 0.15 + r() * 1.2;
         const sp = 1.2 + r() * 2.4;
         const life = 40 + Math.floor(r() * 20);
-        this.particles.push({ type: 'chunk', x: cx + 3 * dir, y: cy, vx: Math.cos(ang) * sp * dir, vy: -Math.sin(ang) * sp - 0.8, g: 0.22, life, max: life, ci: chunkCols[i % 4], size: r() < 0.4 ? 2 : 1 });
+        const vu = Math.cos(ang) * sp * dir, vv = (r() * 2 - 1) * sp * 0.9, vz = Math.sin(ang) * sp + 0.8;
+        this.particles.push({ type: 'chunk', x: cx + 3 * dir, y: cy, vx: Math.cos(ang) * sp * dir, vy: -Math.sin(ang) * sp - 0.8, u: cu + 3 * dir, v: 0, z: cz, vu, vv, vz, g: 0.22, life, max: life, ci: chunkCols[i % 4], size: r() < 0.4 ? 2 : 1 });
       }
-      if (T.shock) this.particles.push({ type: 'shock', x: cx, y: cy, life: 12, max: 12, r: 3, big: !!T.finisher });
+      if (T.shock) this.particles.push({ type: 'shock', x: cx, y: cy, u: cu, v: 0, z: 2, life: 12, max: 12, r: 3, big: !!T.finisher });
     }
     spawnCharge() {
       const r = this.rng, kx = this.knightX();
       const ang = r() * Math.PI * 2, dist = 16 + r() * 10;
       const tx = kx + 2, ty = this.floorY - 30;
-      this.particles.push({ type: 'charge', x: tx + Math.cos(ang) * dist, y: ty + Math.sin(ang) * dist, tx, ty, life: 10, max: 10, ci: r() < 0.5 ? CYAN : WHITE });
+      this.particles.push({ type: 'charge', x: tx + Math.cos(ang) * dist, y: ty + Math.sin(ang) * dist, tx, ty, u: tx + Math.cos(ang) * dist, v: Math.sin(ang) * dist * 0.75, z: 16 + (r() * 2 - 1) * 8, tu: tx, tv: 0, tz: 16, life: 10, max: 10, ci: r() < 0.5 ? CYAN : WHITE });
     }
     spawnDust(x, n, dir) {
       const r = this.rng;
       for (let i = 0; i < n; i++) {
         const life = 14 + Math.floor(r() * 10);
-        this.particles.push({ type: 'dust', x: x + (r() * 10 - 5), y: this.floorY - 1, vx: (dir || (r() < 0.5 ? -1 : 1)) * (0.2 + r() * 0.7), vy: -0.15 - r() * 0.3, life, max: life, r: 1 + r() * 1.5 });
+        const vx = (dir || (r() < 0.5 ? -1 : 1)) * (0.2 + r() * 0.7);
+        const vv = (r() * 2 - 1) * 0.6;
+        this.particles.push({ type: 'dust', x: x + (r() * 10 - 5), y: this.floorY - 1, vx, vy: -0.15 - r() * 0.3, u: x + (r() * 10 - 5), v: (r() * 2 - 1) * 6, z: 1, vu: vx, vv, vz: 0.15 + r() * 0.25, life, max: life, r: 1 + r() * 1.5 });
       }
     }
     stepParticles() {
@@ -764,13 +1126,20 @@
         if (p.type === 'spark') {
           p.px = p.x; p.py = p.y; p.x += p.vx; p.y += p.vy; p.vy += p.g; p.vx *= 0.96;
           if (p.y > fl - 1) { p.y = fl - 1; p.vy *= -0.4; p.vx *= 0.6; }
+          p.pu = p.u; p.pv = p.v; p.pz = p.z;
+          p.u += p.vu; p.v += p.vv; p.z += p.vz; p.vz -= p.g; p.vu *= 0.96; p.vv *= 0.96;
+          if (p.z < 0) { p.z = 0; p.vz *= -0.4; p.vu *= 0.6; p.vv *= 0.6; }
         } else if (p.type === 'chunk') {
           p.x += p.vx; p.y += p.vy; p.vy += p.g;
           if (p.y > fl - p.size) { p.y = fl - p.size; p.vy *= -0.38; p.vx *= 0.62; }
+          p.u += p.vu; p.v += p.vv; p.z += p.vz; p.vz -= p.g;
+          if (p.z < 0) { p.z = 0; p.vz *= -0.38; p.vu *= 0.62; p.vv *= 0.62; }
         } else if (p.type === 'dust') {
           p.x += p.vx; p.y += p.vy; p.vx *= 0.92; p.r += 0.12;
+          p.u += p.vu; p.v += p.vv; p.z += p.vz; p.vu *= 0.92; p.vv *= 0.92;
         } else if (p.type === 'charge') {
           p.x = lerp(p.x, p.tx, 0.25); p.y = lerp(p.y, p.ty, 0.25);
+          p.u = lerp(p.u, p.tu, 0.25); p.v = lerp(p.v, p.tv, 0.25); p.z = lerp(p.z, p.tz, 0.25);
         } else if (p.type === 'shock') {
           p.r += p.big ? 3.2 : 2.2;
         }
@@ -780,6 +1149,8 @@
 
     // ---- rendering
     render() {
+      if (this.view === 'topdown') return this.renderTopDown();
+      if (this.view === 'iso') return this.renderIso();
       const fb = this.fb, e = this.enemy, fx = this.fx;
       fb.ox = 0; fb.oy = 0;
       // background with integer shake
@@ -887,6 +1258,307 @@
         const sc = 2;
         fb.text(this.combo + ' HIT', 6, 6, YELLOW, sc, K);
       }
+    }
+    blitBgWithShake(finK) {
+      const fb = this.fb, sx = this.shakeX, sy = this.shakeY, W = this.W, H = this.H;
+      const src = (finK > 0.5 ? this.bgDark : this.bg).buf, dst = fb.buf;
+      fb.ox = 0; fb.oy = 0;
+      dst.fill(PACK[K]);
+      for (let y = 0; y < H; y++) {
+        const yy = y - sy;
+        if (yy < 0 || yy >= H) continue;
+        const x0 = Math.max(0, sx), x1 = Math.min(W, W + sx);
+        dst.set(src.subarray(yy * W + (x0 - sx), yy * W + (x1 - sx)), y * W + x0);
+      }
+      fb.ox = sx; fb.oy = sy;
+    }
+    computePoseStates() {
+      const e = this.enemy, fx = this.fx;
+      const shakeOn = this.hitstop > 0 && fx.hitstop ? (this.realFrame % 2 ? 1 : -1) : 0;
+      const jitter = this.stopTarget === 'enemy' ? shakeOn : 0;
+      const kJitter = this.stopTarget === 'player' ? shakeOn : 0;
+      const st = fx.squash ? e.st : 0;
+      let lean = e.hurt > 0 ? 4 * (e.hurt / e.hurtMax) : 0, raise = 0, punch = 0;
+      const EA = this.enemyAtk;
+      if (EA) {
+        if (EA.phase === 'windup') { const p = easeOut(EA.t / ENEMY_ATTACK.windup); raise = p; lean = 2 * p; }
+        else if (EA.phase === 'strike') { punch = 1; lean = -3; }
+        else { const p = EA.t / ENEMY_ATTACK.recover; punch = p < 0.35 ? 1 : 1 - easeInOut((p - 0.35) / 0.65); lean = -3 * punch; }
+      }
+      const a = this.attack;
+      let pose = this.kWalk && Math.floor(this.simFrame / 6) % 2 ? 'lunge' : 'stand', shear = 0;
+      if (a) {
+        if (a.phase === 'windup') shear = -a.T.back;
+        else if (a.phase === 'active' || a.t < a.T.recover * 0.5) { pose = 'lunge'; shear = 1; }
+      }
+      let angle = this.swordAngle();
+      const reeling = this.kHurt > 0 || this.pendingKKB;
+      if (reeling) { pose = this.kH > 0 ? 'lunge' : 'stand'; shear = -2; angle = 112; }
+      const finCharge = a && a.name === 'finisher' && a.phase === 'windup';
+      return { jitter, kJitter, st, lean, raise, punch, EA, a, pose, shear, angle, finCharge };
+    }
+    renderImpactAt(im, ix, iy) {
+      const fb = this.fb, t = im.age, big = im.tier !== 'light', fin = im.tier === 'finisher';
+      const c1 = im.tier === 'player' ? ORANGE : YELLOW, c2 = im.tier === 'player' ? RED : ORANGE;
+      const s = fin ? 1.5 : big ? 1.2 : 0.85;
+      if (t < 3) {
+        fb.disc(ix, iy, (4 + t) * s, c1);
+        fb.disc(ix, iy, (2.5 + t * 0.5) * s, WHITE);
+        const L = (10 + t * 3) * s;
+        for (const [dx, dy] of [[1, -0.35], [-1, 0.35], [0.3, -1], [-0.25, 1]]) {
+          const n = Math.hypot(dx, dy);
+          fb.line(ix, iy, ix + (dx / n) * L, iy + (dy / n) * L, WHITE);
+          fb.line(ix + 1, iy, ix + (dx / n) * L * 0.8 + 1, iy + (dy / n) * L * 0.8, c1);
+        }
+      } else if (t < 8) {
+        const rr = (5 + (t - 3) * 2.2) * s;
+        fb.ring(ix, iy, rr - 1.6, rr, t < 5 ? c1 : c2, 1 - (t - 3) / 6);
+        if (t < 5) fb.disc(ix, iy, 2 * s, WHITE);
+      } else {
+        const rr = (5 + (t - 3) * 2.2) * s;
+        fb.ring(ix, iy, rr - 1, rr, c2, (14 - t) / 12);
+      }
+      if (fin && this.hitstop > 0) {
+        for (let i = 0; i < 16; i++) {
+          const ang = (i / 16) * Math.PI * 2 + (i % 2) * 0.12;
+          const r0 = 20 + (i % 3) * 5;
+          fb.line(ix + Math.cos(ang) * r0, iy + Math.sin(ang) * r0 * 0.75, ix + Math.cos(ang) * 260, iy + Math.sin(ang) * 180, WHITE, 0.5);
+        }
+      }
+    }
+    renderScreenOverlays(finK, isoEdge) {
+      const fb = this.fb, fx = this.fx, W = this.W, H = this.H;
+      fb.ox = 0; fb.oy = 0;
+      if (finK > 0) {
+        const bar = Math.round(9 * finK);
+        fb.rect(0, 0, W, bar, K); fb.rect(0, H - bar, W, bar, K);
+      }
+      if (this.screenFlash > 0) fb.rect(0, 0, W, H, WHITE, this.screenFlash === 2 ? 0.6 : 0.3);
+      if (this.hurtEdge > 0) {
+        if (isoEdge) {
+          // NE attack direction: light up right + top-right corner gradient
+          for (let d = 0; d < 18; d++) {
+            const al = (1 - d / 18) * 0.8 * this.hurtEdge;
+            const c = d < 2 ? ORANGE : RED;
+            fb.rect(W - 1 - d, 0, 1, Math.round(H * 0.75), c, al);
+            if (d < 12) fb.rect(Math.round(W * 0.4), d, Math.round(W * 0.6), 1, c, (1 - d / 12) * 0.7 * this.hurtEdge);
+          }
+        } else {
+          for (let d = 0; d < 18; d++) fb.rect(W - 1 - d, 0, 1, H, d < 2 ? ORANGE : RED, (1 - d / 18) * 0.8 * this.hurtEdge);
+        }
+      }
+      if (this.showHud && fx.numbers && this.combo >= 2) {
+        fb.text(this.combo + ' HIT', 6, 6, YELLOW, 2, K);
+      }
+    }
+    renderTopDown() {
+      const fb = this.fb, e = this.enemy, fx = this.fx, f = this.realFrame;
+      const finK = this.finFxLen ? this.finFxEnvelope() : 0;
+      this.blitBgWithShake(finK);
+      // flickering corner braziers
+      if (finK <= 0.5) {
+        for (const b of this.torches) {
+          const flick = Math.sin(f * 0.45 + b.x + b.y) > 0.15 ? 1 : 0;
+          fb.disc(b.x, b.y, 11 + flick, ORANGE, 0.16);
+          fb.disc(b.x, b.y, 4, DGRAY);
+          fb.ring(b.x, b.y, 3.2, 4.2, GRAY);
+          fb.disc(b.x, b.y, 2.3 + flick * 0.5, ORANGE);
+          fb.disc(b.x, b.y, 1.3, YELLOW);
+          fb.px(b.x, b.y, WHITE);
+        }
+      }
+      const cy = Math.round(this.H * 0.52);
+      const kx = this.knightX(), ex = e.x + this.enemyAtkDx();
+      const ps = this.computePoseStates();
+      // overhead ground shadows (shrink as h rises, body lifts slightly toward camera)
+      fb.disc(kx, cy + 2, Math.max(4, 7.5 - this.kH * 0.22), K, 0.55);
+      fb.disc(ex, cy + 2, Math.max(6, 11.5 - e.h * 0.25), K, 0.55);
+      // ground shockwaves & dust first (flat on floor)
+      for (const p of this.particles) {
+        const lifeT = p.life / p.max;
+        if (p.type === 'shock') {
+          fb.ring(p.u, cy + p.v, p.r - (p.big ? 2.4 : 1.6), p.r, p.big ? WHITE : LGRAY, lifeT * 0.85);
+        } else if (p.type === 'dust') {
+          fb.disc(Math.round(p.u), Math.round(cy + p.v), p.r, LGRAY, lifeT * 0.65);
+        }
+      }
+      // brute (overhead)
+      const ey = cy - e.h * 0.42;
+      drawBruteTopDown(this.eMask, { st: ps.st, lean: ps.lean, hurt: e.hurt > 0, walk: e.walk, raise: ps.raise, punch: ps.punch });
+      this.eMask.blit(fb, Math.round(ex - 24 + ps.jitter), Math.round(ey - 24), e.flash > 0 ? WHITE : -1);
+      // knight (overhead)
+      const ky = cy - this.kH * 0.42;
+      drawKnightTopDown(this.kMask, { pose: ps.pose, shear: ps.shear, angle: ps.angle, glow: ps.finCharge && f % 4 < 2 });
+      const kmx = Math.round(kx - 24 + ps.kJitter), kmy = Math.round(ky - 24);
+      this.kMask.blit(fb, kmx, kmy, this.kFlash > 0 ? WHITE : ps.finCharge && f % 8 < 2 ? CYAN : -1);
+      // wide horizontal plane slash smear
+      if (fx.smear && ps.a && (ps.a.phase === 'active' || (ps.a.phase === 'recover' && ps.a.t < 4))) {
+        const alpha = ps.a.phase === 'active' ? 1 : 1 - ps.a.t / 4;
+        const to = ps.a.phase === 'active' ? ps.angle : ps.a.T.aEnd;
+        const R = ps.a.T.smearR + 2;
+        fb.crescent(Math.round(kx + 1 + ps.kJitter), Math.round(ky), 8, R, ps.a.T.aWind, to, (rt, sw) => {
+          const tail = sw < 0.45 ? sw / 0.45 : 1;
+          const al = alpha * tail;
+          const edge = 0.38 + 0.44 * sw;
+          if (rt < 1 - edge) return null;
+          if (rt > 0.85) return [WHITE, al];
+          if (rt > 0.58) return [CYAN, al];
+          return [SKY, al * 0.85];
+        });
+      }
+      // sparks, chunks (with floor shadow dots), charge particles
+      for (const p of this.particles) {
+        const lifeT = p.life / p.max;
+        if (p.type === 'spark') {
+          const sx0 = p.pu, sy0 = cy + p.pv - p.pz * 0.32;
+          const sx1 = p.u, sy1 = cy + p.v - p.z * 0.32;
+          if (this.hitstop > 0) fb.px(sx1, sy1, p.ci);
+          else fb.line(sx0, sy0, sx1, sy1, p.ci, lifeT > 0.3 ? 1 : lifeT / 0.3);
+        } else if (p.type === 'chunk') {
+          if (p.z > 1) fb.px(Math.round(p.u), Math.round(cy + p.v + 1), K, 0.5);
+          fb.rect(Math.round(p.u), Math.round(cy + p.v - p.z * 0.35), p.size, p.size, p.ci, lifeT > 0.25 ? 1 : lifeT / 0.25);
+        } else if (p.type === 'charge') {
+          fb.px(p.u, cy + p.v, p.ci);
+        }
+      }
+      for (const im of this.impacts) this.renderImpactAt(im, im.u, cy - (im.z - 14) * 0.35);
+      // damage numbers
+      for (const n of this.numbers) {
+        const sc = n.big ? (n.age < 3 ? 3 : 2) : (n.age < 2 ? 3 : 2);
+        const al = n.age > 32 ? 1 - (n.age - 32) / 14 : 1;
+        const ny = Math.max(4, Math.round(cy - 22 - (n.slotOff || 0) * 0.65 - (n.rise || 0)));
+        fb.text(n.text, Math.round((n.u ?? n.x) - FB.textWidth(n.text, sc) / 2), ny, n.ci, sc, K, al);
+      }
+      // floating input tags
+      for (const t of this.tags) {
+        const al = t.age > 24 ? 1 - (t.age - 24) / 10 : 1;
+        fb.text(t.text, Math.round(kx - FB.textWidth(t.text, 1) / 2), Math.round(cy - 18 - t.age * 0.35), t.ci, 1, K, al);
+      }
+      // compact world HP bars (tucked neatly below characters so horizontal arc stays clean)
+      const pbx = Math.round(kx - 10 + ps.kJitter), pby = Math.round(cy + 14);
+      fb.rect(pbx - 1, pby - 1, 22, 4, K);
+      fb.rect(pbx, pby, 20, 2, DGRAY);
+      if (fx.hpGhost) fb.rect(pbx, pby, Math.round(20 * this.kGhost), 2, WHITE);
+      fb.rect(pbx, pby, Math.round(20 * this.kHp), 2, GREEN);
+      fb.rect(pbx, pby, Math.round(20 * this.kHp), 1, LIME);
+      const bx = Math.round(ex - 14 + ps.jitter), by = Math.round(cy + 17);
+      fb.rect(bx - 1, by - 1, 30, 5, K);
+      fb.rect(bx, by, 28, 3, DGRAY);
+      if (fx.hpGhost) fb.rect(bx, by, Math.round(28 * e.ghost), 3, WHITE);
+      fb.rect(bx, by, Math.round(28 * e.hp), 3, RED);
+      fb.rect(bx, by, Math.round(28 * e.hp), 1, ORANGE);
+
+      this.renderScreenOverlays(finK, false);
+    }
+    renderIso() {
+      const fb = this.fb, e = this.enemy, fx = this.fx, f = this.realFrame;
+      const finK = this.finFxLen ? this.finFxEnvelope() : 0;
+      const { ox, oy } = isoOrigin(this.W, this.H);
+      const proj = (u, v, z = 0) => isoProject(ox, oy, u, v, z);
+      this.blitBgWithShake(finK);
+      // flickering isometric wall torches
+      if (finK <= 0.5) {
+        for (const tp of this.torches) {
+          const tx = Math.round(tp.x), ty = Math.round(tp.y);
+          const flick = Math.sin(f * 0.5 + tx) > 0.2 ? 1 : 0;
+          fb.rect(tx - 1, ty + 1, 3, 2, DGRAY);
+          fb.rect(tx - 1, ty - 4 - flick, 3, 4 + flick, ORANGE);
+          fb.rect(tx, ty - 3 - flick, 1, 3, YELLOW);
+          fb.px(tx + (f % 7 < 3 ? 0 : 1), ty - 5 - flick, ORANGE);
+        }
+      }
+      const kx = this.knightX(), ex = e.x + this.enemyAtkDx();
+      const ps = this.computePoseStates();
+      const kpGround = proj(kx, 0, 0), epGround = proj(ex, 0, 0);
+      const kpAir = proj(kx, 0, this.kH), epAir = proj(ex, 0, e.h);
+      // 2:1 elliptical ground shadows pinned to z=0 floor
+      fb.ellipseDisc(kpGround.x, kpGround.y, Math.max(5, 8.5 - this.kH * 0.25), Math.max(2.5, 4.2 - this.kH * 0.12), K, 0.6);
+      fb.ellipseDisc(epGround.x, epGround.y, Math.max(6, 12.5 - e.h * 0.28), Math.max(3, 6.2 - e.h * 0.14), K, 0.6);
+      // flat floor shockwaves & dust on 2:1 isometric plane
+      for (const p of this.particles) {
+        const lifeT = p.life / p.max;
+        if (p.type === 'shock') {
+          const sp = proj(p.u, p.v, 0);
+          fb.ellipseRing(sp.x, sp.y, p.r - (p.big ? 2.2 : 1.5), p.r, 0.5, p.big ? WHITE : LGRAY, lifeT * 0.85);
+        } else if (p.type === 'dust') {
+          const sp = proj(p.u, p.v, p.z);
+          fb.ellipseDisc(Math.round(sp.x), Math.round(sp.y), p.r * 1.1, p.r * 0.55, LGRAY, lifeT * 0.68);
+        }
+      }
+      // depth-sorted 2.5D actors (smaller groundY = farther NE -> draw first)
+      const drawBruteActor = () => {
+        drawBruteIso(this.eMask, { sx: 1 + ps.st, sy: 1 - ps.st * 0.75 + (e.hurt || ps.EA ? 0 : Math.sin(this.simFrame * 0.08) * 0.03), lean: ps.lean, hurt: e.hurt > 0, walk: e.walk, raise: ps.raise, punch: ps.punch });
+        this.eMask.blit(fb, Math.round(epAir.x - 30 + ps.jitter), Math.round(epAir.y - 50), e.flash > 0 ? WHITE : -1);
+      };
+      const drawKnightActor = () => {
+        drawKnightIso(this.kMask, { pose: ps.pose, shear: ps.shear, angle: ps.angle, glow: ps.finCharge && f % 4 < 2 });
+        this.kMask.blit(fb, Math.round(kpAir.x - 30 + ps.kJitter), Math.round(kpAir.y - 47), this.kFlash > 0 ? WHITE : ps.finCharge && f % 8 < 2 ? CYAN : -1);
+      };
+      if (epGround.y <= kpGround.y) { drawBruteActor(); drawKnightActor(); }
+      else { drawKnightActor(); drawBruteActor(); }
+      // foreshortened 2:1 isometric slash smear
+      if (fx.smear && ps.a && (ps.a.phase === 'active' || (ps.a.phase === 'recover' && ps.a.t < 4))) {
+        const alpha = ps.a.phase === 'active' ? 1 : 1 - ps.a.t / 4;
+        const to = ps.a.phase === 'active' ? ps.angle : ps.a.T.aEnd;
+        const R = ps.a.T.smearR + 1;
+        fb.isoCrescent(Math.round(kpAir.x + 2 + ps.kJitter), Math.round(kpAir.y - 11), 7, R, ps.a.T.aWind, to, -26.5, 0.55, (rt, sw) => {
+          const tail = sw < 0.45 ? sw / 0.45 : 1;
+          const al = alpha * tail;
+          const edge = 0.35 + 0.45 * sw;
+          if (rt < 1 - edge) return null;
+          if (rt > 0.86) return [WHITE, al];
+          if (rt > 0.6) return [CYAN, al];
+          return [SKY, al * 0.85];
+        });
+      }
+      // 3D projected sparks, chunks (with z=0 ground shadow pixels), charge
+      for (const p of this.particles) {
+        const lifeT = p.life / p.max;
+        if (p.type === 'spark') {
+          const s0 = proj(p.pu, p.pv, p.pz), s1 = proj(p.u, p.v, p.z);
+          if (this.hitstop > 0) fb.px(s1.x, s1.y, p.ci);
+          else fb.line(s0.x, s0.y, s1.x, s1.y, p.ci, lifeT > 0.3 ? 1 : lifeT / 0.3);
+        } else if (p.type === 'chunk') {
+          const sg = proj(p.u, p.v, 0), sa = proj(p.u, p.v, p.z);
+          if (p.z > 1) fb.px(Math.round(sg.x), Math.round(sg.y), K, 0.55);
+          fb.rect(Math.round(sa.x), Math.round(sa.y), p.size, p.size, p.ci, lifeT > 0.25 ? 1 : lifeT / 0.25);
+        } else if (p.type === 'charge') {
+          const sp = proj(p.u, p.v, p.z);
+          fb.px(sp.x, sp.y, p.ci);
+        }
+      }
+      for (const im of this.impacts) {
+        const ip = proj(im.u, 0, im.z);
+        this.renderImpactAt(im, ip.x, ip.y);
+      }
+      // damage numbers
+      for (const n of this.numbers) {
+        const sc = n.big ? (n.age < 3 ? 3 : 2) : (n.age < 2 ? 3 : 2);
+        const al = n.age > 32 ? 1 - (n.age - 32) / 14 : 1;
+        const np = proj(n.u ?? n.x, 0, n.z ?? 26);
+        const ny = Math.max(3, Math.round(np.y - 12 - (n.slotOff || 0) * 0.7 - (n.rise || 0)));
+        fb.text(n.text, Math.round(np.x - FB.textWidth(n.text, sc) / 2), ny, n.ci, sc, K, al);
+      }
+      // floating input tags
+      for (const t of this.tags) {
+        const al = t.age > 24 ? 1 - (t.age - 24) / 10 : 1;
+        fb.text(t.text, Math.round(kpAir.x - FB.textWidth(t.text, 1) / 2), Math.max(4, Math.round(kpAir.y - 30 - t.age * 0.35)), t.ci, 1, K, al);
+      }
+      // world HP bars (clamped safely inside viewport top)
+      const pbx = Math.round(kpAir.x - 10 + ps.kJitter), pby = Math.max(3, Math.round(kpAir.y - 29));
+      fb.rect(pbx - 1, pby - 1, 22, 4, K);
+      fb.rect(pbx, pby, 20, 2, DGRAY);
+      if (fx.hpGhost) fb.rect(pbx, pby, Math.round(20 * this.kGhost), 2, WHITE);
+      fb.rect(pbx, pby, Math.round(20 * this.kHp), 2, GREEN);
+      fb.rect(pbx, pby, Math.round(20 * this.kHp), 1, LIME);
+      const bx = Math.round(epAir.x - 14 + ps.jitter), by = Math.max(3, Math.round(epAir.y - 50));
+      fb.rect(bx - 1, by - 1, 30, 5, K);
+      fb.rect(bx, by, 28, 3, DGRAY);
+      if (fx.hpGhost) fb.rect(bx, by, Math.round(28 * e.ghost), 3, WHITE);
+      fb.rect(bx, by, Math.round(28 * e.hp), 3, RED);
+      fb.rect(bx, by, Math.round(28 * e.hp), 1, ORANGE);
+
+      this.renderScreenOverlays(finK, true);
     }
     finFxEnvelope() {
       if (this.finFx <= 0) return 0;

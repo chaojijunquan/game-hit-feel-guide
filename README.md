@@ -63,9 +63,9 @@
       <img src="images/gif04-coyote-time-demo.gif" alt="无土狼时间坠落与有土狼时间成功起跳对比" width="100%">
     </td>
     <td width="50%" valign="top">
-      <b>⑥ 交互实验室：自己按键对比</b><br>
-      <sub>J / K / L 出招、H 巨兽反击、实时调参</sub><br><br>
-      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html"><img src="images/lab-screenshot.png" alt="打击感实验室界面：上下两个画面对比无反馈与你的配置，右侧是通道开关和参数" width="100%"></a>
+      <b>⑥ 交互实验室：三视角同屏按键对比</b><br>
+      <sub>横版 / 上帝俯视 90° / 斜 45° 同步响应，实时调参</sub><br><br>
+      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html"><img src="images/lab-screenshot.png" alt="打击感实验室界面：同屏展示无反馈对照与横版侧视、上帝俯视 90°、斜 45° 三个像素视角，右侧是通道开关和参数" width="100%"></a>
     </td>
   </tr>
 </table>
@@ -165,7 +165,7 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
 
 ## 快速开始
 
-1. **先玩**：直接 [**▶ 在线试玩**](https://chaojijunquan.github.io/game-hit-feel-guide/)，或下载仓库后双击 [`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)，不用装任何东西。`J` 轻击、`K` 重击、`L` 终结技、`H` 让巨兽反击（骑士挨打也有完整受击反馈）、`M` 静音。
+1. **先玩**：直接 [**▶ 在线试玩**](https://chaojijunquan.github.io/game-hit-feel-guide/)，或下载仓库后双击 [`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)，不用装任何东西。同屏同步演示**横版侧视 / 上帝俯视 90° / 斜 45°（2.5D）**三个像素视角，`J` 轻击、`K` 重击、`L` 终结技、`H` 让巨兽反击（骑士挨打也有完整受击反馈）、`M` 静音。
 2. **再读**：[打击感指南.md](打击感指南.md) 第 0 节是一页速览，第 12 节是可以直接复制给 AI 的指令模板。
 3. **接进项目**：[`code/`](code/) 里有 Godot 4 / Phaser 3 / Unity 的顿帧、震屏、闪白和反馈导演参考实现。
 
