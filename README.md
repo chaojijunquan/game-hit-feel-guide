@@ -10,7 +10,7 @@
 [![Unity](https://img.shields.io/badge/Unity-C%23-222c37?style=flat-square&logo=unity&logoColor=white)](code/unity)
 [![Agent Skills](https://img.shields.io/badge/Agent%20Skills-3-ffcd75?style=flat-square)](skills)
 
-[**🎮 交互实验室**](demo/hit-feel-lab.html) · [**📖 图文指南**](打击感指南.md) · [**🧩 Agent Skills**](#三个-agent-skill) · [**🎬 动图演示**](#动图演示)
+[**▶ 在线试玩**](https://chaojijunquan.github.io/game-hit-feel-guide/) · [源码](demo/hit-feel-lab.html) · [**📖 图文指南**](打击感指南.md) · [**🧩 Agent Skills**](#三个-agent-skill) · [**🎬 动图演示**](#动图演示)
 
 <img src="images/gif00-hero-combo.gif" alt="像素骑士对绿色巨兽打出轻、轻、重、终结技四段连招：闪白、顿帧、刀光、火花、击退、震屏、伤害数字、终结技黑边与放射线全部开启" width="100%">
 
@@ -65,7 +65,7 @@
     <td width="50%" valign="top">
       <b>⑥ 交互实验室：自己按键对比</b><br>
       <sub>J / K / L 出招、H 巨兽反击、实时调参</sub><br><br>
-      <a href="demo/hit-feel-lab.html"><img src="images/lab-screenshot.png" alt="打击感实验室界面：上下两个画面对比无反馈与你的配置，右侧是通道开关和参数" width="100%"></a>
+      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html"><img src="images/lab-screenshot.png" alt="打击感实验室界面：上下两个画面对比无反馈与你的配置，右侧是通道开关和参数" width="100%"></a>
     </td>
   </tr>
 </table>
@@ -143,7 +143,7 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
 
 ## 快速开始
 
-1. **先玩**：下载仓库，双击 [`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)，不用装任何东西。`J` 轻击、`K` 重击、`L` 终结技、`H` 让巨兽反击（骑士挨打也有完整受击反馈）、`M` 静音。
+1. **先玩**：直接 [**▶ 在线试玩**](https://chaojijunquan.github.io/game-hit-feel-guide/)，或下载仓库后双击 [`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)，不用装任何东西。`J` 轻击、`K` 重击、`L` 终结技、`H` 让巨兽反击（骑士挨打也有完整受击反馈）、`M` 静音。
 2. **再读**：[打击感指南.md](打击感指南.md) 第 0 节是一页速览，第 12 节是可以直接复制给 AI 的指令模板。
 3. **接进项目**：[`code/`](code/) 里有 Godot 4 / Phaser 3 / Unity 的顿帧、震屏、闪白和反馈导演参考实现。
 
