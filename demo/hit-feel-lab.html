@@ -25,6 +25,7 @@
   .st-btn:hover { color: var(--text); }
   .st-btn.active[data-style="pixel"] { background: #2d4b36; color: var(--green); }
   .st-btn.active[data-style="ink"] { background: #1d3c42; color: #f4eee1; box-shadow: inset 0 0 0 1px #cfa64e; }
+  .st-btn.active[data-style="wuxia"] { background: #3d1e1c; color: #f4eee1; box-shadow: inset 0 0 0 1px #c8864b; }
   .keys { display: flex; gap: 8px; font-size: 13px; color: var(--muted); align-items: center; flex-wrap: wrap; }
   .key { padding: 3px 9px; border-radius: 4px; background: var(--panel); border: 2px solid var(--line); color: var(--text); font-weight: 800; min-width: 28px; text-align: center; transition: background 0.05s; }
   .key.lit { background: var(--yellow); color: var(--bg); border-color: transparent; }
@@ -38,6 +39,7 @@
   .views-grid.no-compare #laneSide { width: auto; max-width: 100%; }
   .lane canvas { display: block; image-rendering: pixelated; border-radius: 6px; box-shadow: 0 0 0 2px var(--line); width: 100%; max-width: 100%; height: auto; }
   .views-grid.ink-mode .lane canvas { image-rendering: auto; box-shadow: 0 0 0 2px #6b5e4c; }
+  .views-grid.wuxia-mode .lane canvas { image-rendering: auto; box-shadow: 0 0 0 2px #7c5840; }
   .pill { position: absolute; top: 8px; right: 8px; font-size: 12.5px; font-weight: 900; padding: 2px 9px; border-radius: 4px; background: rgba(14,15,26,0.88); border: 2px solid currentColor; white-space: nowrap; }
   .pill.off { color: var(--red); } .pill.on { color: var(--green); } .pill.top { color: var(--cyan); } .pill.iso { color: var(--yellow); }
   .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -65,11 +67,12 @@
 <body>
 <header>
   <div class="brand">
-    <h1>打击感实验室<small>像素 / 鬼谷水墨双风格 · 横版 / 上帝俯视 90° / 斜 45° 三视角同步演示</small></h1>
+    <h1>打击感实验室<small>像素 / 鬼谷水墨·修仙 / 鬼谷水墨·武侠 三模式 · 横版 / 上帝俯视 90° / 斜 45° 三视角同步演示</small></h1>
     <div class="head-row">
       <div class="style-switch" role="group" aria-label="美术风格">
         <button type="button" class="st-btn active" data-style="pixel">👾 经典像素 · 骑士战巨兽</button>
-        <button type="button" class="st-btn" data-style="ink">🖌️ 鬼谷水墨 · 剑修斩饕餮</button>
+        <button type="button" class="st-btn" data-style="ink">🖌️ 鬼谷水墨 · 修仙</button>
+        <button type="button" class="st-btn" data-style="wuxia">⚔️ 鬼谷水墨 · 武侠</button>
       </div>
       <a class="repo" href="https://github.com/chaojijunquan/game-hit-feel-guide" target="_blank" rel="noopener" title="游戏打击感指南：图文指南、引擎代码与 3 个 Agent Skill">
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
@@ -157,14 +160,19 @@
 </main>
 <script src="engine/hitfeel.js"></script>
 <script src="engine/inkfeel.js"></script>
+<script src="engine/wuxiafeel.js"></script>
 <script>
 (function () {
   const HF = window.HitFeel;
   const ink = new window.InkFeel.InkRenderer();
+  const wuxia = new window.WuxiaFeel.WuxiaRenderer();
   const $ = (id) => document.getElementById(id);
   const W = 220, H = 110;
-  let currentStyle = new URLSearchParams(location.search).get('style') === 'ink' ? 'ink' : 'pixel';
+  const qsStyle = new URLSearchParams(location.search).get('style');
+  let currentStyle = qsStyle === 'wuxia' ? 'wuxia' : ((qsStyle === 'ink' || qsStyle === 'xianxia') ? 'ink' : 'pixel');
   const isInk = () => currentStyle === 'ink';
+  const isWuxia = () => currentStyle === 'wuxia';
+  const isHiRes = () => isInk() || isWuxia();
 
   // ---------------------------------------------------------------- audio (procedural)
   let ac = null, master = null, bgmGain = null, bgmFilter = null, bgmTimer = null, step = 0;
@@ -201,12 +209,41 @@
   }
   const SFX = {
     hit(tier) {
-      if (tier === 'light') { thump(170, 70, 0.12, 0.35); band(1900, 1.2, 0.06, 0.25); band(6500, 0.7, 0.025, 0.12, 'highpass'); }
-      if (tier === 'heavy') { thump(130, 45, 0.26, 0.65); band(1400, 1, 0.1, 0.4); band(5200, 0.7, 0.04, 0.16, 'highpass'); duck(0.35, 0.3); }
+      if (tier === 'light') {
+        thump(170, 70, 0.12, 0.35); band(1900, 1.2, 0.06, 0.25); band(6500, 0.7, 0.025, 0.12, 'highpass');
+        if (isWuxia()) {
+          // 金铁交鸣双频金属脆响
+          const t = ac.currentTime;
+          for (const [freq, pk, dur] of [[1840, 0.05, 0.09], [2960, 0.032, 0.07]]) {
+            const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = freq;
+            env(o, t, pk, dur); o.start(t); o.stop(t + dur + 0.02);
+          }
+        }
+      }
+      if (tier === 'heavy') {
+        thump(130, 45, 0.26, 0.65); band(1400, 1, 0.1, 0.4); band(5200, 0.7, 0.04, 0.16, 'highpass'); duck(0.35, 0.3);
+        if (isWuxia()) {
+          const t = ac.currentTime;
+          for (const [freq, pk, dur] of [[1320, 0.065, 0.18], [2280, 0.04, 0.14]]) {
+            const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = freq;
+            env(o, t, pk, dur); o.start(t); o.stop(t + dur + 0.02);
+          }
+        }
+      }
       if (tier === 'finisher') {
         thump(110, 32, 0.5, 0.85); thump(55, 30, 0.7, 0.5); band(1100, 0.8, 0.16, 0.5); band(4800, 0.7, 0.06, 0.2, 'highpass');
-        const t = ac.currentTime, o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = isInk() ? 1046.5 : 1320; env(o, t, 0.09, 0.65); o.start(t); o.stop(t + 0.67);
-        if (isInk()) { const o2 = ac.createOscillator(); o2.type = 'sine'; o2.frequency.value = 1568; env(o2, t, 0.05, 0.55); o2.start(t); o2.stop(t + 0.58); }
+        const t = ac.currentTime;
+        if (isWuxia()) {
+          // 绝剑三连清越剑鸣（流云七绝剑）
+          for (const [off, f0, f1, pk, dur] of [[0, 1480, 1760, 0.075, 0.28], [0.07, 1975, 2240, 0.06, 0.26], [0.15, 2637, 2960, 0.055, 0.42]]) {
+            const o = ac.createOscillator(); o.type = 'triangle';
+            o.frequency.setValueAtTime(f0, t + off); o.frequency.exponentialRampToValueAtTime(f1, t + off + 0.09);
+            env(o, t + off, pk, dur); o.start(t + off); o.stop(t + off + dur + 0.03);
+          }
+        } else {
+          const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = isInk() ? 1046.5 : 1320; env(o, t, 0.09, 0.65); o.start(t); o.stop(t + 0.67);
+          if (isInk()) { const o2 = ac.createOscillator(); o2.type = 'sine'; o2.frequency.value = 1568; env(o2, t, 0.05, 0.55); o2.start(t); o2.stop(t + 0.58); }
+        }
         duck(0.2, 0.55);
       }
     },
@@ -218,11 +255,26 @@
         const o = ac.createOscillator(); o.type = 'triangle';
         o.frequency.setValueAtTime(tier === 'light' ? 1680 : 1280, t); o.frequency.exponentialRampToValueAtTime(tier === 'light' ? 2480 : 1960, t + 0.11);
         env(o, t, 0.035, 0.12); o.start(t); o.stop(t + 0.13);
+      } else if (isWuxia()) {
+        // 清脆青锋剑鸣破空
+        const o = ac.createOscillator(); o.type = 'sine';
+        o.frequency.setValueAtTime(tier === 'light' ? 2150 : 1580, t); o.frequency.exponentialRampToValueAtTime(tier === 'light' ? 3420 : 2640, t + 0.10);
+        env(o, t, 0.042, 0.11); o.start(t); o.stop(t + 0.12);
       }
     },
     windup(tier) {
       if (tier !== 'finisher') return;
-      const t = ac.currentTime, o = ac.createOscillator(); o.type = 'sawtooth';
+      const t = ac.currentTime;
+      if (isWuxia()) {
+        // 拔剑拭锋金属滑音
+        const o = ac.createOscillator(); o.type = 'triangle';
+        o.frequency.setValueAtTime(1180, t); o.frequency.exponentialRampToValueAtTime(3680, t + 0.26);
+        const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 2.4; f.frequency.setValueAtTime(1400, t); f.frequency.exponentialRampToValueAtTime(3800, t + 0.26);
+        o.connect(f); env(f, t, 0.07, 0.28); o.start(t); o.stop(t + 0.30);
+        band(3200, 2.2, 0.22, 0.08);
+        return;
+      }
+      const o = ac.createOscillator(); o.type = 'sawtooth';
       o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(900, t + 0.28);
       const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 1400; o.connect(f); env(f, t, 0.06, 0.3); o.start(t); o.stop(t + 0.32);
     },
@@ -235,7 +287,17 @@
     },
     enemySwing() { band(380, 1.2, 0.12, 0.18); },
     enemyWhiff() { band(300, 1.2, 0.1, 0.1); },
-    playerHit() { thump(140, 38, 0.24, 0.6); band(900, 1, 0.09, 0.35); band(4200, 0.8, 0.04, 0.14, 'highpass'); hurtLowpass(); },
+    playerHit() {
+      thump(140, 38, 0.24, 0.6); band(900, 1, 0.09, 0.35); band(4200, 0.8, 0.04, 0.14, 'highpass');
+      if (isWuxia()) {
+        const t = ac.currentTime;
+        for (const [freq, pk] of [[1640, 0.055], [2460, 0.035]]) {
+          const o = ac.createOscillator(); o.type = 'triangle'; o.frequency.value = freq;
+          env(o, t, pk, 0.12); o.start(t); o.stop(t + 0.14);
+        }
+      }
+      hurtLowpass();
+    },
     dropped() { const t = ac.currentTime, o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 140; env(o, t, 0.05, 0.08); o.start(t); o.stop(t + 0.1); },
     buffered() { const t = ac.currentTime, o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 880; env(o, t, 0.03, 0.05); o.start(t); o.stop(t + 0.06); },
   };
@@ -251,7 +313,9 @@
   }
   function bgmTick() {
     if (!ac || !$('optBgm').checked) return;
-    const notes = isInk() ? [55, 65.4, 73.4, 82.4, 98, 82.4, 73.4, 65.4] : [55, 55, 65.4, 55, 73.4, 55, 65.4, 49];
+    const notes = isWuxia()
+      ? [55, 55, 73.4, 82.4, 65.4, 73.4, 55, 49]
+      : (isInk() ? [55, 65.4, 73.4, 82.4, 98, 82.4, 73.4, 65.4] : [55, 55, 65.4, 55, 73.4, 55, 65.4, 49]);
     const t = ac.currentTime, bass = notes[step % 8];
     const o = ac.createOscillator(); o.type = 'sawtooth'; o.frequency.value = bass;
     const g = ac.createGain(); g.gain.setValueAtTime(0.3, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
@@ -305,7 +369,8 @@
     $('laneOff').style.display = compare ? '' : 'none';
     $('viewsGrid').classList.toggle('no-compare', !compare);
     $('viewsGrid').classList.toggle('ink-mode', isInk());
-    const cw = isInk() ? W * 3 : W, ch = isInk() ? H * 3 : H;
+    $('viewsGrid').classList.toggle('wuxia-mode', isWuxia());
+    const cw = isHiRes() ? W * 3 : W, ch = isHiRes() ? H * 3 : H;
     for (const id of ['cvOff', 'cvSide', 'cvTop', 'cvIso']) {
       const c = $(id);
       if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
@@ -313,10 +378,11 @@
     }
   }
   function setStyle(style) {
-    currentStyle = style === 'ink' ? 'ink' : 'pixel';
+    currentStyle = style === 'wuxia' ? 'wuxia' : ((style === 'ink' || style === 'xianxia') ? 'ink' : 'pixel');
     document.querySelectorAll('.st-btn').forEach((b) => b.classList.toggle('active', b.dataset.style === currentStyle));
-    $('btnHurt').innerHTML = (isInk() ? '饕餮反扑' : '巨兽反击') + '<span>H</span>';
-    $('keyHurtLabel').textContent = isInk() ? '饕餮反扑（挨打）' : '巨兽反击（挨打）';
+    $('btnHurt').innerHTML = (isWuxia() ? '刀客反击' : (isInk() ? '饕餮反扑' : '巨兽反击')) + '<span>H</span>';
+    $('keyHurtLabel').textContent = isWuxia() ? '刀客反击（挨打）' : (isInk() ? '饕餮反扑（挨打）' : '巨兽反击（挨打）');
+    if (isWuxia()) wuxia.preload();
     layout();
     drawAll();
   }
@@ -353,7 +419,8 @@
     for (const s of allSims()) s.update();
   }
   function presentOne(simInst, cv) {
-    if (isInk()) { ink.present(simInst, cv); }
+    if (isWuxia()) { wuxia.present(simInst, cv); }
+    else if (isInk()) { ink.present(simInst, cv); }
     else { simInst.render(); simInst.present(cv); }
   }
   function drawAll() {
