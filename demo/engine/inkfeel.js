@@ -56,12 +56,14 @@
     },
   };
 
-  // 全部角色图集帧数与精准锚点契约（待机图集 + 真武侠动作图集 1:1 比例对齐）
+  // 全部角色图集帧数与精准锚点契约（待机/动作/移动步态图集严格 1:1 身高比例对齐）
   const SPRITE_SPECS = {
     hero_side_strip:     { frames: 8,  axRatio: 90 / 180,  ayRatio: 172 / 180 },
     hero_action_strip:   { frames: 12, axRatio: 104 / 240, ayRatio: 206 / 220 },
+    hero_move_strip:     { frames: 8,  axRatio: 100 / 200, ayRatio: 182 / 190 },
     taotie_side_strip:   { frames: 8,  axRatio: 110 / 220, ayRatio: 212 / 220 },
     taotie_action_strip: { frames: 8,  axRatio: 136 / 260, ayRatio: 226 / 240 },
+    taotie_move_strip:   { frames: 8,  axRatio: 115 / 230, ayRatio: 212 / 220 },
     hero_topdown:        { frames: 1,  axRatio: 0.5,       ayRatio: 0.5 },
     hero_topdown_strip:  { frames: 4,  axRatio: 0.5,       ayRatio: 0.5 },
     taotie_topdown:      { frames: 1,  axRatio: 0.5,       ayRatio: 0.5 },
@@ -104,11 +106,13 @@
     taotie_side_strip: 'taotie_side_strip.webp',
     hero_topdown: 'hero_topdown.webp',
     taotie_topdown: 'taotie_topdown.webp',
-    // 新增 4 条真武侠战斗动作图集（未落盘时自动平滑回退至待机图集）
+    // 新增 4 条真武侠战斗动作图集 + 2 条专属移动步态图集（未落盘时自动平滑回退至待机图集）
     hero_action_strip: 'hero_action_strip.webp',
     taotie_action_strip: 'taotie_action_strip.webp',
     hero_topdown_strip: 'hero_topdown_strip.webp',
     taotie_topdown_strip: 'taotie_topdown_strip.webp',
+    hero_move_strip: 'hero_move_strip.webp',
+    taotie_move_strip: 'taotie_move_strip.webp',
   };
 
   const ASSETS = {};
@@ -626,6 +630,17 @@
       time: 0,
       heroPhase: 0,
       taotiePhase: 0,
+      // 回位零抖动：亚像素平滑逻辑坐标 + 迟滞保持计时 + 连续移动步态相位
+      smoothHeroX: null,
+      smoothTaotieX: null,
+      prevRawHeroX: null,
+      prevRawTaotieX: null,
+      heroWalkHold: 0,
+      taotieWalkHold: 0,
+      heroMovePhase: 0,
+      taotieMovePhase: 0,
+      heroMoveDir: 1,
+      taotieMoveDir: -1,
       heroSt: 0,
       heroStv: 0,
       lastKHurt: 0,
@@ -663,11 +678,11 @@
       return st;
     }
 
-    // 计算当前帧三视角下的角色屏幕锚点坐标（统一供状态更新与渲染共用）
-    computeAnchors(sim) {
+    // 计算当前帧三视角下的角色屏幕锚点坐标（使用亚像素平滑逻辑坐标消除 30Hz 阶梯回位抖动）
+    computeAnchors(sim, state) {
       const e = sim.enemy;
-      const kx = sim.knightX();
-      const ex = e.x + sim.enemyAtkDx();
+      const kx = (state && state.smoothHeroX !== null) ? state.smoothHeroX : sim.knightX();
+      const ex = (state && state.smoothTaotieX !== null) ? state.smoothTaotieX : (e.x + sim.enemyAtkDx());
       if (sim.view === 'side') {
         const fy = sim.floorY * S;
         return {
@@ -805,8 +820,11 @@
               scaleMul = 1 + 0.14 * desc;
             }
           }
-        } else if (sim.kWalk > 0) {
-          rot = Math.sin(sim.simFrame * 0.42) * 0.09;
+        } else {
+          // 俯视 90° 行走/待机微摆：由迟滞权重平滑衰减驱动，根除 30Hz 旋转抽搐
+          const walkW = clamp(state.heroWalkHold / 6, 0, 1);
+          rot = Math.sin(state.time * 0.08) * 0.035 * (1 - walkW) +
+                Math.sin(state.heroMovePhase * 0.85) * 0.055 * walkW;
         }
         return { assetKey: key, frameIdx, liftY, rot, shear: 0, scaleMul, isAction: frameIdx !== 0 };
       }
@@ -814,6 +832,7 @@
       // side & iso 侧视/斜45°动作状态机
       const idleIdx = PING_PONG[Math.floor(state.heroPhase) % PING_PONG.length];
       const hasAct = isReady(ASSETS.hero_action_strip);
+      const hasMove = isReady(ASSETS.hero_move_strip);
       let assetKey = 'hero_side_strip';
       let frameIdx = idleIdx;
       let liftY = 0;
@@ -885,9 +904,14 @@
             }
           }
         }
-      } else if (sim.kWalk > 0 && hasAct) {
-        if (Math.floor(sim.simFrame / 6) % 2 === 0) {
-          assetKey = 'hero_action_strip'; frameIdx = 11; shear = 0.2; isAction = true; // F11 walk_stride
+      } else if (state.heroWalkHold > 0) {
+        // 专属移动步态图集 + 迟滞保持连续播放（未落盘时平滑回退待机图集，绝不隔帧硬切）
+        if (hasMove) {
+          const idx = ((Math.floor(state.heroMovePhase) % PING_PONG.length) + PING_PONG.length) % PING_PONG.length;
+          assetKey = 'hero_move_strip';
+          frameIdx = PING_PONG[idx];
+          shear = state.heroMoveDir * 0.14 * clamp(state.heroWalkHold / 6, 0, 1);
+          isAction = true;
         }
       }
 
@@ -928,8 +952,11 @@
             rot = p < 0.56 ? lerp(-0.54, -0.20, p / 0.56) : lerp(-0.20, 0, (p - 0.56) / 0.44);
             scaleMul = 1 + 0.08 * (1 - p);
           }
-        } else if (e.walk > 0) {
-          rot = Math.sin(sim.simFrame * 0.36) * 0.08;
+        } else {
+          // 俯视 90° 饕餮行走/待机微摆：由迟滞权重平滑衰减驱动，根除回位抽搐
+          const walkW = clamp(state.taotieWalkHold / 6, 0, 1);
+          rot = Math.sin(state.time * 0.07) * 0.03 * (1 - walkW) +
+                Math.sin(state.taotieMovePhase * 0.85) * 0.05 * walkW;
         }
         return { assetKey: key, frameIdx, rot, shear: 0, scaleMul, isAction: frameIdx !== 0 };
       }
@@ -937,6 +964,7 @@
       // side & iso 饕餮动作状态机
       const idleIdx = PING_PONG[Math.floor(state.taotiePhase) % PING_PONG.length];
       const hasAct = isReady(ASSETS.taotie_action_strip);
+      const hasMove = isReady(ASSETS.taotie_move_strip);
       let assetKey = 'taotie_side_strip';
       let frameIdx = idleIdx;
       let rot = 0;
@@ -987,23 +1015,39 @@
             }
           }
         }
-      } else if (e.walk > 0 && hasAct) {
-        if (Math.floor(sim.simFrame / 7) % 2 === 0) {
-          assetKey = 'taotie_action_strip';
-          frameIdx = 7; // F7 walk_prowl
-          isAction = true;
+      } else if (state.taotieWalkHold > 0) {
+        // 专属移动步态图集 + 迟滞保持连续播放（未落盘时平滑回退待机图集，绝不隔帧硬切）
+        if (hasMove) {
+          const idx = ((Math.floor(state.taotieMovePhase) % PING_PONG.length) + PING_PONG.length) % PING_PONG.length;
+          assetKey = 'taotie_move_strip';
+          frameIdx = PING_PONG[idx];
           shear = 0;
+          isAction = true;
         }
       }
 
       return { assetKey, frameIdx, rot, shear, scaleMul, isAction };
     }
 
-    // 推进每个画布独立的 60fps 连续帧状态
-    stepState(sim, state, anc, ps, heroPose, taotiePose) {
-      if (sim.realFrame === state.lastRealFrame) return;
+    // 阶段 1：推进亚像素平滑坐标、迟滞移动保持、帧相位与受击弹簧（在 computeAnchors/resolvePose 之前执行，确保零延迟）
+    stepKinematics(sim, state, ps) {
+      if (sim.realFrame === state.lastRealFrame) return 0;
+      const e = sim.enemy;
+      const rawKx = sim.knightX();
+      const rawEx = e.x + sim.enemyAtkDx();
+
       if (sim.realFrame < state.lastRealFrame || state.lastRealFrame < 0) {
         state.lastRealFrame = sim.realFrame;
+        state.smoothHeroX = rawKx;
+        state.prevRawHeroX = rawKx;
+        state.smoothTaotieX = rawEx;
+        state.prevRawTaotieX = rawEx;
+        state.heroWalkHold = 0;
+        state.taotieWalkHold = 0;
+        state.heroMovePhase = 0;
+        state.taotieMovePhase = 0;
+        state.heroMoveDir = 1;
+        state.taotieMoveDir = -1;
         state.ghosts.length = 0;
         state.slashes.length = 0;
         state.pierces.length = 0;
@@ -1011,25 +1055,77 @@
         state.finisherSwords.length = 0;
         state.inkMotes.length = 0;
         for (const sw of state.spiritSwords) { sw.trail.length = 0; sw.dartActive = false; }
+        return 1;
       }
+
       const rawDt = sim.realFrame - state.lastRealFrame;
       state.lastRealFrame = sim.realFrame;
       const dt = rawDt > 0 ? rawDt : 1;
 
       const fx = sim.fx;
-      const fxActive = !!(fx.smear || fx.particles || fx.spark || fx.finisherFx);
       const frozen = sim.hitstop > 0 && fx.hitstop;
       const bodyDt = frozen ? 0 : dt;
-      const vfxDt = frozen ? dt * 0.35 : dt;
 
       state.time += dt;
       state.ringAngle += dt * 0.045;
 
-      // 1. Seedance 2.5 Flash 真视频 8 帧 14 步 Ping-Pong 无缝往返循环（待机约 10.5~11.5fps，顿帧定格）
-      const heroSpeed = ps.a ? (ps.a.phase === 'active' ? 0.34 : 0.25) : (sim.kWalk ? 0.24 : 0.185);
-      const taotieSpeed = ps.EA ? 0.30 : (sim.enemy.hurt > 0 ? 0.24 : (sim.enemy.walk ? 0.22 : 0.17));
+      // 剑修亚像素平滑坐标 + 迟滞保持（自由行走回位平滑消抖；出招/受击/击退紧跟零延迟）
+      const heroFreeWalk = !sim.attack && sim.kHurt === 0 && !sim.pendingKKB && sim.kH === 0 && Math.abs(sim.kVx) < 0.08;
+      if (heroFreeWalk) {
+        const alphaH = 1 - Math.pow(1 - 0.26, dt);
+        state.smoothHeroX = lerp(state.smoothHeroX, rawKx, alphaH);
+        if (Math.abs(rawKx - state.smoothHeroX) < 0.02) state.smoothHeroX = rawKx;
+        const rawDeltaH = rawKx - state.prevRawHeroX;
+        const lagH = rawKx - state.smoothHeroX;
+        if (sim.kWalk > 0 || Math.abs(rawDeltaH) > 0.04 || Math.abs(lagH) > 0.18) {
+          state.heroWalkHold = 8;
+          const dirSig = Math.abs(rawDeltaH) > 0.02 ? rawDeltaH : lagH;
+          if (Math.abs(dirSig) > 0.01) state.heroMoveDir = dirSig >= 0 ? 1 : -1;
+        } else if (state.heroWalkHold > 0) {
+          state.heroWalkHold = Math.max(0, state.heroWalkHold - dt);
+        }
+      } else {
+        state.smoothHeroX = rawKx;
+        state.heroWalkHold = 0;
+      }
+      state.prevRawHeroX = rawKx;
+
+      // 饕餮亚像素平滑坐标 + 迟滞保持
+      const taotieFreeWalk = !sim.enemyAtk && e.hurt === 0 && e.h === 0 && Math.abs(e.vx) < 0.08;
+      if (taotieFreeWalk) {
+        const alphaT = 1 - Math.pow(1 - 0.28, dt);
+        state.smoothTaotieX = lerp(state.smoothTaotieX, rawEx, alphaT);
+        if (Math.abs(rawEx - state.smoothTaotieX) < 0.02) state.smoothTaotieX = rawEx;
+        const rawDeltaT = rawEx - state.prevRawTaotieX;
+        const lagT = rawEx - state.smoothTaotieX;
+        if (e.walk > 0 || Math.abs(rawDeltaT) > 0.04 || Math.abs(lagT) > 0.18) {
+          state.taotieWalkHold = 8;
+          const dirSig = Math.abs(rawDeltaT) > 0.02 ? rawDeltaT : lagT;
+          if (Math.abs(dirSig) > 0.01) state.taotieMoveDir = dirSig >= 0 ? 1 : -1;
+        } else if (state.taotieWalkHold > 0) {
+          state.taotieWalkHold = Math.max(0, state.taotieWalkHold - dt);
+        }
+      } else {
+        state.smoothTaotieX = rawEx;
+        state.taotieWalkHold = 0;
+      }
+      state.prevRawTaotieX = rawEx;
+
+      // 待机 Ping-Pong 相位 + 移动步态相位（前进正播、后退回位倒播，顿帧定格）
+      const heroSpeed = ps.a ? (ps.a.phase === 'active' ? 0.34 : 0.25) : 0.185;
+      const taotieSpeed = ps.EA ? 0.30 : (e.hurt > 0 ? 0.24 : 0.17);
       state.heroPhase = (state.heroPhase + bodyDt * heroSpeed) % PING_PONG.length;
       state.taotiePhase = (state.taotiePhase + bodyDt * taotieSpeed) % PING_PONG.length;
+
+      if (state.heroWalkHold > 0) {
+        const stepH = state.heroMoveDir >= 0 ? 0.24 : -0.22;
+        state.heroMovePhase = ((state.heroMovePhase + bodyDt * stepH) % PING_PONG.length + PING_PONG.length) % PING_PONG.length;
+      }
+      if (state.taotieWalkHold > 0) {
+        // 饕餮朝左，向左回位/逼近（dir <= 0）为正向步态
+        const stepT = state.taotieMoveDir <= 0 ? 0.23 : -0.21;
+        state.taotieMovePhase = ((state.taotieMovePhase + bodyDt * stepT) % PING_PONG.length + PING_PONG.length) % PING_PONG.length;
+      }
 
       // 剑修受击弹簧挤压回弹
       if (sim.kHurt > state.lastKHurt && fx.squash) {
@@ -1044,6 +1140,18 @@
           state.heroSt = 0; state.heroStv = 0;
         }
       }
+
+      return dt;
+    }
+
+    // 阶段 2：推进特效与残影生命周期（基于平滑后锚点与真实招式帧）
+    stepVfx(sim, state, dt, anc, ps, heroPose, taotiePose) {
+      if (dt <= 0) return;
+
+      const fx = sim.fx;
+      const fxActive = !!(fx.smear || fx.particles || fx.spark || fx.finisherFx);
+      const frozen = sim.hitstop > 0 && fx.hitstop;
+      const vfxDt = frozen ? dt * 0.35 : dt;
 
       // 2. 监听招式切入 active -> 派发飞剑穿刺 / 14 帧飞白剑罡 / 巨剑虚影 / 万剑归宗
       const a = sim.attack;
@@ -1732,15 +1840,12 @@
       const sx = (sim.shakeRawX || 0) * S, sy = (sim.shakeRawY || 0) * S;
 
       const state = this.getState(sim);
-      const anc = this.computeAnchors(sim);
       const ps = this.computePoseStates(sim);
-      const heroPose = this.resolveHeroPose(sim, state, ps);
-      const taotiePose = this.resolveTaotiePose(sim, state, ps);
-      this.stepState(sim, state, anc, ps, heroPose, taotiePose);
-
-      // 步进后重采样待机帧，确保当帧即反映推进后的 Ping-Pong 相位
-      const finalHeroPose = heroPose.isAction ? heroPose : this.resolveHeroPose(sim, state, ps);
-      const finalTaotiePose = taotiePose.isAction ? taotiePose : this.resolveTaotiePose(sim, state, ps);
+      const dt = this.stepKinematics(sim, state, ps);
+      const anc = this.computeAnchors(sim, state);
+      const finalHeroPose = this.resolveHeroPose(sim, state, ps);
+      const finalTaotiePose = this.resolveTaotiePose(sim, state, ps);
+      this.stepVfx(sim, state, dt, anc, ps, finalHeroPose, finalTaotiePose);
       const heroLiftY = sim.view === 'topdown' ? 0 : finalHeroPose.liftY;
 
       ctx.save();
