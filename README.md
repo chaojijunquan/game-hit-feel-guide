@@ -126,18 +126,40 @@
 | [**add**](skills/game-hit-feel-add/SKILL.md)<br><sub>game-hit-feel-add</sub> | 写代码：搭 FeedbackDirector，按四档接入七个通道 | 分档表、常见坑、Godot / Phaser / Unity 参考实现 |
 | [**eval**](skills/game-hit-feel-eval/SKILL.md)<br><sub>game-hit-feel-eval</sub> | 验收：60fps 录屏逐帧取证，E1–E8 打分，出 P0 / P1 / P2 清单 | 评分细则、`frame_probe.py` 取证脚本 |
 
-每个 skill 目录都是自包含的（参考资料和代码都在里面）。请复制文件夹，不要只建软链接（有的工具会跳过链接）。
+每个 skill 目录都是自包含的（参考资料和代码都在里面）。推荐用物理复制安装，不要只建软链接（有的工具会跳过链接）。
+
+**方式一：`npx skills` 一行安装**（无需 clone，自动装到 Claude Code / Codex / Antigravity）：
 
 ```bash
-# 一键装到 Claude Code / Codex / Antigravity / Antigravity CLI / Kimi Code
+npx skills add chaojijunquan/game-hit-feel-guide --skill '*' -a claude-code codex antigravity -g --copy -y
+```
+
+**方式二：零依赖远程脚本一键安装**（无需 clone、无需 Node，同时覆盖 Claude Code / Codex / Antigravity / Antigravity CLI / Kimi Code）：
+
+```bash
+# macOS / Linux
+curl -fsSL https://raw.githubusercontent.com/chaojijunquan/game-hit-feel-guide/main/scripts/install_skills.sh | bash
+```
+
+```powershell
+# Windows PowerShell
+irm https://raw.githubusercontent.com/chaojijunquan/game-hit-feel-guide/main/scripts/install_skills.ps1 | iex
+```
+
+<details>
+<summary>已克隆仓库后的本地安装 / 手动复制</summary>
+
+```bash
 bash scripts/install_skills.sh          # macOS / Linux
 pwsh -File scripts/install_skills.ps1   # Windows
 
-# 或者手动
+# 或手动复制
 cp -R skills/game-hit-feel-* ~/.claude/skills/
 cp -R skills/game-hit-feel-* ~/.codex/skills/
 cp -R skills/game-hit-feel-* ~/.agents/skills/
 ```
+
+</details>
 
 装好后直接说：「用 game-hit-feel-brief 给近战写一张任务卡」「给这场战斗加打击感」「按 E1–E8 评测这段录屏」。
 
