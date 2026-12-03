@@ -1,13 +1,14 @@
 /*
- * InkFeel — 《鬼谷八荒》正统国风工笔水墨 · 60fps 御剑动态与特效引擎（白衣青金剑修 vs 洪荒凶兽·饕餮）
+ * InkFeel — 《鬼谷八荒》正统国风工笔水墨 · 60fps 真武侠动作与御剑特效引擎（白衣青金剑修 vs 洪荒凶兽·饕餮）
  * 严格兼容 HitFeel.Arena 60Hz 确定性仿真（side / topdown / iso 三视角 + 无反馈对照画布），
+ * 支持 11 件工笔水墨与真 Seedance 2.5 Flash 动作图集（含回退保护），
  * 100% 兼容 file:// 协议双击离线打开（零 crossOrigin / 零 getImageData / 零 toDataURL）。
  */
 (function (global) {
   'use strict';
 
   const S = 3; // 逻辑坐标 (220×110) -> 高清画布 (660×330)
-  // Seedance 2.5 Flash 真视频 8 帧图集：14 步 Ping-Pong 无缝往返循环，消除首尾跳切
+  // Seedance 2.5 Flash 真视频 8 帧待机图集：14 步 Ping-Pong 无缝往返循环，消除首尾跳切
   const PING_PONG = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1];
 
   const C = {
@@ -35,15 +36,13 @@
     ghostHp: '#f3ead2',    // 白金延迟血槽
   };
 
-  // 三视角角色缩放与踩地微调表（与 7 张 WebP 资产契约对齐，联调时可精准微调）
+  // 三视角角色缩放与踩地微调表（动作图集与待机图集躯干 1:1 比例对齐，联调时可精准微调）
   const LAYOUT = {
     side: {
       heroScale: 0.82,
       taotieScale: 0.84,
       heroFootYOffset: 3,
       taotieFootYOffset: 4,
-      heroAnchorYRatio: 172 / 180,
-      taotieAnchorYRatio: 212 / 220,
     },
     topdown: {
       heroScale: 0.72,
@@ -54,9 +53,19 @@
       taotieScale: 0.74,
       heroFootYOffset: -2,
       taotieFootYOffset: -1,
-      heroAnchorYRatio: 172 / 180,
-      taotieAnchorYRatio: 212 / 220,
     },
+  };
+
+  // 全部角色图集帧数与精准锚点契约（待机图集 + 真武侠动作图集 1:1 比例对齐）
+  const SPRITE_SPECS = {
+    hero_side_strip:     { frames: 8,  axRatio: 90 / 180,  ayRatio: 172 / 180 },
+    hero_action_strip:   { frames: 12, axRatio: 104 / 240, ayRatio: 206 / 220 },
+    taotie_side_strip:   { frames: 8,  axRatio: 110 / 220, ayRatio: 212 / 220 },
+    taotie_action_strip: { frames: 8,  axRatio: 136 / 260, ayRatio: 226 / 240 },
+    hero_topdown:        { frames: 1,  axRatio: 0.5,       ayRatio: 0.5 },
+    hero_topdown_strip:  { frames: 4,  axRatio: 0.5,       ayRatio: 0.5 },
+    taotie_topdown:      { frames: 1,  axRatio: 0.5,       ayRatio: 0.5 },
+    taotie_topdown_strip:{ frames: 4,  axRatio: 0.5,       ayRatio: 0.5 },
   };
 
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -95,6 +104,11 @@
     taotie_side_strip: 'taotie_side_strip.webp',
     hero_topdown: 'hero_topdown.webp',
     taotie_topdown: 'taotie_topdown.webp',
+    // 新增 4 条真武侠战斗动作图集（未落盘时自动平滑回退至待机图集）
+    hero_action_strip: 'hero_action_strip.webp',
+    taotie_action_strip: 'taotie_action_strip.webp',
+    hero_topdown_strip: 'hero_topdown_strip.webp',
+    taotie_topdown_strip: 'taotie_topdown_strip.webp',
   };
 
   const ASSETS = {};
@@ -256,7 +270,6 @@
     const cv = document.createElement('canvas');
     cv.width = sz; cv.height = sz;
     const c = cv.getContext('2d');
-    // 印泥底色 + 轻微古篆斑驳感
     c.fillStyle = '#b7231d';
     c.beginPath();
     c.roundRect ? c.roundRect(2, 2, sz - 4, sz - 4, 4) : c.rect(2, 2, sz - 4, sz - 4);
@@ -433,7 +446,6 @@
   function drawQiRibbon(ctx, trail, alpha = 1, widthScale = 1) {
     const n = trail.length;
     if (n < 2 || alpha <= 0.01) return;
-    // 外层苍青灵气带 + 内层金白灵丝（两次多边形填充，极速且丝滑）
     const pts = [];
     for (let i = 0; i < n; i++) pts.push([trail[i].x, trail[i].y]);
     taperedStroke(ctx, pts, 5.8 * widthScale, 3.6 * widthScale, 0.4, C.qing, alpha * 0.56);
@@ -464,7 +476,6 @@
 
     const startRad = -aFrom * Math.PI / 180;
     const endRad = -aTo * Math.PI / 180;
-    // 随时间推移，尾端逐步收卷消散，形成丝滑流逝感
     const tailTrim = p * 0.36;
     const effStart = startRad + (endRad - startRad) * tailTrim;
     const steps = 22;
@@ -563,7 +574,6 @@
         taperedStroke(ctx, pts, 0.6, 2.2 * intensity, 0.3, C.redHi, intensity * 0.82);
       }
     }
-    // 中心煞气暗核
     inkBlob(ctx, 0, 0, 14 + intensity * 14, C.redDark, intensity * 0.34);
     ctx.restore();
   }
@@ -723,14 +733,276 @@
       const reeling = sim.kHurt > 0 || sim.pendingKKB;
       if (reeling) { pose = sim.kH > 0 ? 'lunge' : 'stand'; shear = -2.2; angle = 112; }
       const finCharge = !!(a && a.name === 'finisher' && a.phase === 'windup');
-      return { jitter, kJitter, st, lean, raise, punch, EA, a, pose, shear, angle, finCharge, reeling };
+      return { jitter, kJitter, st, lean, raise, punch, EA, ET, a, pose, shear, angle, finCharge, reeling };
+    }
+
+    // ---------------------------------------------------------------- 真武侠招式状态机（三视角 + 无反馈对照全覆盖）
+    resolveHeroPose(sim, state, ps) {
+      const a = ps.a;
+      if (sim.view === 'topdown') {
+        const hasStrip = isReady(ASSETS.hero_topdown_strip);
+        const key = hasStrip ? 'hero_topdown_strip' : 'hero_topdown';
+        let frameIdx = 0;
+        let rot = Math.sin(state.time * 0.08) * 0.04;
+        let scaleMul = 1;
+        let liftY = 0;
+
+        if (ps.reeling) {
+          frameIdx = hasStrip ? 3 : 0;
+          rot = -0.28;
+        } else if (a) {
+          if (a.name === 'light') {
+            if (a.phase === 'windup') {
+              const p = easeOut(a.t / a.T.windup);
+              frameIdx = hasStrip ? 1 : 0;
+              rot = lerp(0, -0.46, p);
+            } else if (a.phase === 'active') {
+              const p = easeOut(a.t / a.T.active);
+              frameIdx = hasStrip ? 2 : 0;
+              rot = lerp(-0.42, 0.56, p);
+            } else {
+              const p = clamp(a.t / a.T.recover, 0, 1);
+              frameIdx = hasStrip && p < 0.58 ? 2 : 0;
+              rot = p < 0.58 ? lerp(0.56, 0.24, p / 0.58) : lerp(0.24, 0, (p - 0.58) / 0.42);
+            }
+          } else if (a.name === 'heavy') {
+            if (a.phase === 'windup') {
+              const p = clamp(a.t / a.T.windup, 0, 1);
+              frameIdx = hasStrip ? 1 : 0;
+              rot = lerp(0, -0.58, easeOut(p));
+              liftY = -14 * Math.sin(Math.PI * p);
+              scaleMul = 1 + 0.11 * Math.sin(Math.PI * p);
+            } else if (a.phase === 'active') {
+              const p = easeOut(a.t / a.T.active);
+              frameIdx = hasStrip ? 2 : 0;
+              rot = lerp(-0.55, 0.66, p);
+              scaleMul = 1 + 0.05 * (1 - p);
+            } else {
+              const p = clamp(a.t / a.T.recover, 0, 1);
+              frameIdx = hasStrip && p < 0.62 ? 2 : 0;
+              rot = p < 0.62 ? lerp(0.66, 0.28, p / 0.62) : lerp(0.28, 0, (p - 0.62) / 0.38);
+            }
+          } else {
+            // finisher
+            if (a.phase === 'windup') {
+              const p = clamp(a.t / a.T.windup, 0, 1);
+              frameIdx = hasStrip ? 1 : 0;
+              rot = lerp(0, -0.48, easeInOut(p));
+              liftY = -22 * easeInOut(p);
+              scaleMul = 1 + 0.14 * easeInOut(p);
+            } else if (a.phase === 'active') {
+              const p = easeOut(a.t / a.T.active);
+              frameIdx = hasStrip ? 2 : 0;
+              rot = lerp(-0.44, 0.62, p);
+              liftY = -22;
+              scaleMul = 1.14;
+            } else {
+              const p = clamp(a.t / a.T.recover, 0, 1);
+              const desc = 1 - easeInOut(clamp((p - 0.18) / 0.62, 0, 1));
+              frameIdx = hasStrip && p < 0.68 ? 2 : 0;
+              rot = lerp(0.60, 0, easeInOut(p));
+              liftY = -22 * desc;
+              scaleMul = 1 + 0.14 * desc;
+            }
+          }
+        } else if (sim.kWalk > 0) {
+          rot = Math.sin(sim.simFrame * 0.42) * 0.09;
+        }
+        return { assetKey: key, frameIdx, liftY, rot, shear: 0, scaleMul, isAction: frameIdx !== 0 };
+      }
+
+      // side & iso 侧视/斜45°动作状态机
+      const idleIdx = PING_PONG[Math.floor(state.heroPhase) % PING_PONG.length];
+      const hasAct = isReady(ASSETS.hero_action_strip);
+      let assetKey = 'hero_side_strip';
+      let frameIdx = idleIdx;
+      let liftY = 0;
+      let shear = ps.shear;
+      let isAction = false;
+
+      if (ps.reeling) {
+        if (hasAct && (sim.kHurt > 3 || sim.pendingKKB || sim.kH > 1)) {
+          assetKey = 'hero_action_strip';
+          frameIdx = 10; // F10: hurt_guard
+          shear = -0.6;
+          isAction = true;
+        }
+      } else if (a) {
+        if (a.name === 'light') {
+          if (hasAct) {
+            if (a.phase === 'windup') {
+              assetKey = 'hero_action_strip'; frameIdx = 0; shear = -0.35; isAction = true;
+            } else if (a.phase === 'active') {
+              assetKey = 'hero_action_strip'; frameIdx = 1; shear = 0.45; isAction = true;
+            } else if (a.t < a.T.recover * 0.68) {
+              assetKey = 'hero_action_strip'; frameIdx = 2; shear = 0.25; isAction = true;
+            }
+          }
+        } else if (a.name === 'heavy') {
+          if (a.phase === 'windup') {
+            const p = clamp(a.t / a.T.windup, 0, 1);
+            liftY = -14 * Math.sin(Math.PI * p);
+            if (hasAct) {
+              assetKey = 'hero_action_strip';
+              frameIdx = p < 0.44 ? 3 : 4; // F3 heavy_windup_1 -> F4 heavy_windup_peak
+              shear = -0.25;
+              isAction = true;
+            }
+          } else if (a.phase === 'active') {
+            const p = clamp(a.t / a.T.active, 0, 1);
+            liftY = -4 * (1 - p);
+            if (hasAct) {
+              assetKey = 'hero_action_strip'; frameIdx = 5; shear = 0.55; isAction = true; // F5 heavy_active
+            }
+          } else {
+            const p = clamp(a.t / a.T.recover, 0, 1);
+            if (hasAct && p < 0.72) {
+              assetKey = 'hero_action_strip'; frameIdx = 6; shear = 0.2; isAction = true; // F6 heavy_follow
+            }
+          }
+        } else {
+          // finisher: 掐诀指天凌空御风 -> 凌空前倾号令万剑齐发 -> 落地回稳
+          if (a.phase === 'windup') {
+            const p = clamp(a.t / a.T.windup, 0, 1);
+            liftY = -22 * easeInOut(p);
+            if (hasAct) {
+              assetKey = 'hero_action_strip';
+              frameIdx = p < 0.42 ? 7 : 8; // F7 finisher_windup_1 -> F8 finisher_windup_peak
+              shear = -0.15;
+              isAction = true;
+            }
+          } else if (a.phase === 'active') {
+            liftY = -22;
+            if (hasAct) {
+              assetKey = 'hero_action_strip'; frameIdx = 9; shear = 0.35; isAction = true; // F9 finisher_active
+            }
+          } else {
+            const p = clamp(a.t / a.T.recover, 0, 1);
+            const desc = 1 - easeInOut(clamp((p - 0.18) / 0.62, 0, 1));
+            liftY = -22 * desc;
+            if (hasAct && p < 0.78) {
+              assetKey = 'hero_action_strip'; frameIdx = 9; shear = 0.2 * desc; isAction = true;
+            }
+          }
+        }
+      } else if (sim.kWalk > 0 && hasAct) {
+        if (Math.floor(sim.simFrame / 6) % 2 === 0) {
+          assetKey = 'hero_action_strip'; frameIdx = 11; shear = 0.2; isAction = true; // F11 walk_stride
+        }
+      }
+
+      return { assetKey, frameIdx, liftY, rot: 0, shear, scaleMul: 1, isAction };
+    }
+
+    resolveTaotiePose(sim, state, ps) {
+      const e = sim.enemy;
+      const EA = ps.EA;
+      const ET = ps.ET;
+
+      if (sim.view === 'topdown') {
+        const hasStrip = isReady(ASSETS.taotie_topdown_strip);
+        const key = hasStrip ? 'taotie_topdown_strip' : 'taotie_topdown';
+        let frameIdx = 0;
+        let rot = Math.sin(state.time * 0.07) * 0.035;
+        let scaleMul = 1;
+
+        if (e.h > 2 || e.hurt > 0) {
+          frameIdx = hasStrip ? 3 : 0;
+          const hk = e.hurt > 0 ? e.hurt / Math.max(1, e.hurtMax) : 0;
+          rot = 0.28 * hk + (e.h > 2 ? 0.18 : 0);
+          scaleMul = 1 + clamp(e.h * 0.009, 0, 0.16);
+        } else if (EA) {
+          if (EA.phase === 'windup') {
+            const p = easeOut(EA.t / ET.windup);
+            frameIdx = hasStrip ? 1 : 0;
+            rot = lerp(0, 0.44, p);
+            scaleMul = 1 + 0.08 * p;
+          } else if (EA.phase === 'strike') {
+            const p = easeOut(EA.t / ET.strike);
+            frameIdx = hasStrip ? 2 : 0;
+            rot = lerp(0.38, -0.56, p);
+            scaleMul = 1.10;
+          } else {
+            const p = clamp(EA.t / ET.recover, 0, 1);
+            frameIdx = hasStrip && p < 0.56 ? 2 : 0;
+            rot = p < 0.56 ? lerp(-0.54, -0.20, p / 0.56) : lerp(-0.20, 0, (p - 0.56) / 0.44);
+            scaleMul = 1 + 0.08 * (1 - p);
+          }
+        } else if (e.walk > 0) {
+          rot = Math.sin(sim.simFrame * 0.36) * 0.08;
+        }
+        return { assetKey: key, frameIdx, rot, shear: 0, scaleMul, isAction: frameIdx !== 0 };
+      }
+
+      // side & iso 饕餮动作状态机
+      const idleIdx = PING_PONG[Math.floor(state.taotiePhase) % PING_PONG.length];
+      const hasAct = isReady(ASSETS.taotie_action_strip);
+      let assetKey = 'taotie_side_strip';
+      let frameIdx = idleIdx;
+      let rot = 0;
+      let shear = ps.lean * 0.032 - ps.punch * 0.05;
+      let scaleMul = 1 + ps.raise * 0.045;
+      let isAction = false;
+
+      if (e.h > 2) {
+        if (hasAct) {
+          assetKey = 'taotie_action_strip';
+          frameIdx = 5; // F5: hurt_airborne
+          isAction = true;
+          shear = 0;
+        }
+        // 击飞浮空时随 vy 呈现自然仰倾翻转感
+        rot = clamp(-e.vy * 0.052, -0.20, 0.22);
+      } else if (e.hurt > 0) {
+        if (hasAct) {
+          const p = 1 - e.hurt / Math.max(1, e.hurtMax);
+          assetKey = 'taotie_action_strip';
+          frameIdx = p < 0.62 ? 4 : 6; // F4 hurt_hit -> F6 hurt_recover
+          isAction = true;
+          shear = ps.lean * 0.012;
+        }
+      } else if (EA) {
+        if (hasAct) {
+          if (EA.phase === 'windup') {
+            const p = clamp(EA.t / ET.windup, 0, 1);
+            assetKey = 'taotie_action_strip';
+            frameIdx = p < 0.44 ? 0 : 1; // F0 atk_windup_1 -> F1 atk_windup_peak (人立扬爪)
+            isAction = true;
+            shear = 0.02 * p;
+            scaleMul = 1 + 0.035 * p;
+          } else if (EA.phase === 'strike') {
+            assetKey = 'taotie_action_strip';
+            frameIdx = 2; // F2 atk_strike (全身向左前猛扑挥爪)
+            isAction = true;
+            shear = -0.04;
+            scaleMul = 1.04;
+          } else {
+            const p = clamp(EA.t / ET.recover, 0, 1);
+            if (p < 0.68) {
+              assetKey = 'taotie_action_strip';
+              frameIdx = 3; // F3 atk_follow (巨爪重拍落地)
+              isAction = true;
+              shear = -0.02 * (1 - p);
+              scaleMul = 1.02;
+            }
+          }
+        }
+      } else if (e.walk > 0 && hasAct) {
+        if (Math.floor(sim.simFrame / 7) % 2 === 0) {
+          assetKey = 'taotie_action_strip';
+          frameIdx = 7; // F7 walk_prowl
+          isAction = true;
+          shear = 0;
+        }
+      }
+
+      return { assetKey, frameIdx, rot, shear, scaleMul, isAction };
     }
 
     // 推进每个画布独立的 60fps 连续帧状态
-    stepState(sim, state, anc, ps) {
+    stepState(sim, state, anc, ps, heroPose, taotiePose) {
       if (sim.realFrame === state.lastRealFrame) return;
       if (sim.realFrame < state.lastRealFrame || state.lastRealFrame < 0) {
-        // reset or first frame
         state.lastRealFrame = sim.realFrame;
         state.ghosts.length = 0;
         state.slashes.length = 0;
@@ -742,7 +1014,6 @@
       }
       const rawDt = sim.realFrame - state.lastRealFrame;
       state.lastRealFrame = sim.realFrame;
-      // 兼容 60Hz 实时步进与离线逐批 stepOne() 后再 drawAll() 的测试模式，绝不截断导致残影滞留
       const dt = rawDt > 0 ? rawDt : 1;
 
       const fx = sim.fx;
@@ -754,7 +1025,7 @@
       state.time += dt;
       state.ringAngle += dt * 0.045;
 
-      // 1. Seedance 2.5 Flash 真视频 8 帧 14 步 Ping-Pong 无缝往返循环（待机约 10.5~11.5fps，招式/奔袭动态提速，顿帧定格）
+      // 1. Seedance 2.5 Flash 真视频 8 帧 14 步 Ping-Pong 无缝往返循环（待机约 10.5~11.5fps，顿帧定格）
       const heroSpeed = ps.a ? (ps.a.phase === 'active' ? 0.34 : 0.25) : (sim.kWalk ? 0.24 : 0.185);
       const taotieSpeed = ps.EA ? 0.30 : (sim.enemy.hurt > 0 ? 0.24 : (sim.enemy.walk ? 0.22 : 0.17));
       state.heroPhase = (state.heroPhase + bodyDt * heroSpeed) % PING_PONG.length;
@@ -781,14 +1052,14 @@
       const missedActiveIntoRecover = a && aPhase === 'recover' && a !== state.lastAttackRef && a.t < 10;
       if ((enteredActive || missedActiveIntoRecover) && fx.smear) {
         const initAge = missedActiveIntoRecover ? (a.T.active + a.t) : 0;
+        const hLift = sim.view === 'topdown' ? 0 : heroPose.liftY;
         if (a.name === 'light') {
-          // 轻击 J：派出护体四灵剑之一化作青金流光穿刺饕餮
           const sw = state.spiritSwords[state.nextDartIdx % 4];
           state.nextDartIdx++;
           sw.dartActive = true;
           sw.dartAge = initAge;
           sw.dartMax = 14;
-          sw.dartStart = { x: sw.x || anc.heroCore.x - 16, y: sw.y || anc.heroCore.y - 12 };
+          sw.dartStart = { x: sw.x || anc.heroCore.x - 16, y: sw.y || anc.heroCore.y + hLift - 12 };
           sw.dartTarget = { x: anc.taotieCore.x + 12, y: anc.taotieCore.y + (state.nextDartIdx % 2 ? -8 : 8) };
           sw.dartCtrl = {
             x: (sw.dartStart.x + sw.dartTarget.x) * 0.5,
@@ -796,16 +1067,15 @@
           };
           state.pierces.push({
             x0: anc.heroCore.x + 8,
-            y0: anc.heroCore.y,
+            y0: anc.heroCore.y + hLift,
             x1: anc.taotieCore.x + 16,
             y1: anc.taotieCore.y + (state.nextDartIdx % 2 ? -6 : 6),
             age: initAge,
             maxAge: 14,
           });
-          // 伴随一道轻盈清冽的 14 帧细月牙飞白剑罡
           state.slashes.push({
             cx: anc.heroCore.x + (sim.view === 'topdown' ? 4 : 8),
-            cy: anc.heroCore.y + (sim.view === 'side' ? 6 : 0),
+            cy: anc.heroCore.y + hLift + (sim.view === 'side' ? 6 : 0),
             rIn: 24,
             rOut: a.T.smearR * S + 10,
             aFrom: a.T.aWind,
@@ -816,10 +1086,9 @@
           });
           this.spawnInkMotes(state, anc.taotieCore.x, anc.taotieCore.y, 8, 'light');
         } else if (a.name === 'heavy') {
-          // 重击 K：青金巨剑虚影 + 多层飞白月牙剑罡（持续 14 帧平滑扩散消散）
           state.slashes.push({
             cx: anc.heroCore.x + (sim.view === 'topdown' ? 6 : 12),
-            cy: anc.heroCore.y + (sim.view === 'side' ? 4 : 0),
+            cy: anc.heroCore.y + hLift + (sim.view === 'side' ? 4 : 0),
             rIn: 22,
             rOut: a.T.smearR * S + 20,
             aFrom: a.T.aWind,
@@ -830,10 +1099,9 @@
           });
           this.spawnInkMotes(state, anc.heroCore.x + 48, anc.heroCore.y - 6, 18, 'heavy');
         } else if (a.name === 'finisher') {
-          // 终结技 L：16 帧绝巅剑罡 + 十二巨型飞剑「万剑归宗」错峰贯穿
           state.slashes.push({
             cx: anc.heroCore.x + 12,
-            cy: anc.heroCore.y + (sim.view === 'side' ? 2 : 0),
+            cy: anc.heroCore.y + hLift + (sim.view === 'side' ? 2 : 0),
             rIn: 20,
             rOut: a.T.smearR * S + 28,
             aFrom: a.T.aWind,
@@ -848,7 +1116,6 @@
           state.sealAge = initAge;
         }
       }
-      // 兜底：若离线批量 stepOne 跳过了 active 帧直接落入 finFx 区间，自动补发并同步万剑归宗进度
       if (sim.finFx > 0 && fx.smear && state.finisherSwords.length === 0 && state.lastFinisherHit !== sim.stats.hits) {
         const elapsed = Math.max(0, (sim.finFxLen || 34) - sim.finFx);
         this.spawnWanJianBarrage(state, sim, anc, elapsed * 0.75);
@@ -876,10 +1143,11 @@
       state.lastEnemyAtkRef = EA;
       state.lastEnemyAtkPhase = eaPhase;
 
-      // 4. 护体四灵剑轨道与 12 节点尾迹更新
+      // 4. 护体四灵剑轨道与 12 节点尾迹更新（跟随凌空高度起伏）
       if (fxActive) {
         const t = state.time * 0.044;
-        const heroFrame = anc.heroCore;
+        const hLift = sim.view === 'topdown' ? 0 : heroPose.liftY;
+        const heroFrame = { x: anc.heroCore.x, y: anc.heroCore.y + hLift };
         for (let i = 0; i < 4; i++) {
           const sw = state.spiritSwords[i];
           const phase = t + i * (Math.PI * 0.5);
@@ -895,7 +1163,6 @@
             depth = Math.sin(phase) >= 0 ? 0.5 : -0.5;
             tang = Math.atan2(Math.cos(phase) * 34, -Math.sin(phase) * 40) * 0.35;
           } else {
-            // iso 2:1 立体斜椭圆剑阵轨道
             const rx = Math.cos(phase) * 34;
             const ry = Math.sin(phase) * 18;
             tx = heroFrame.x - 10 + rx * 0.92 + ry * 0.35;
@@ -908,7 +1175,6 @@
             sw.dartAge += vfxDt;
             const u = clamp(sw.dartAge / sw.dartMax, 0, 1);
             if (u < 0.52) {
-              // 飞出穿刺阶段（前半程极速破空）
               const k = easeOut(u / 0.52);
               const inv = 1 - k;
               const nx = inv * inv * sw.dartStart.x + 2 * inv * k * sw.dartCtrl.x + k * k * sw.dartTarget.x;
@@ -917,7 +1183,6 @@
               tx = nx; ty = ny;
               depth = 1;
             } else {
-              // 绕弧归位阶段
               const k = easeInOut((u - 0.52) / 0.48);
               const midX = (sw.dartTarget.x + tx) * 0.5;
               const midY = Math.max(sw.dartTarget.y, ty) + 28;
@@ -946,33 +1211,38 @@
         }
       }
 
-      // 5. 身法水墨残影采样（突进 / 出剑 / 终结 / 受击滑退）
+      // 5. 身法水墨残影采样（精确记录真实动作图集 assetKey + frameIdx + 腾跃/旋转姿态！）
       if (fx.smear && !frozen) {
         const heroMovingFast =
-          (a && (a.phase === 'active' || (a.phase === 'windup' && (a.dash > 2 || a.name === 'finisher')) || (a.phase === 'recover' && a.t < 7))) ||
+          (a && (a.phase === 'active' || (a.phase === 'windup' && (a.dash > 2 || a.name === 'heavy' || a.name === 'finisher')) || (a.phase === 'recover' && a.t < 7))) ||
           Math.abs(sim.kVx) > 0.45 || sim.kHurt > 0;
         if (heroMovingFast && sim.realFrame % 2 === 0) {
           state.ghosts.push({
             actor: 'hero',
+            assetKey: heroPose.assetKey,
+            frameIdx: heroPose.frameIdx,
             x: anc.heroA.x + ps.kJitter,
-            y: anc.heroA.y,
-            frameIdx: PING_PONG[Math.floor(state.heroPhase) % PING_PONG.length],
-            shear: ps.shear,
-            rot: this.heroTopdownRot(ps),
+            y: anc.heroA.y + (sim.view === 'topdown' ? 0 : heroPose.liftY),
+            shear: heroPose.shear,
+            rot: heroPose.rot,
+            scaleMul: heroPose.scaleMul,
             age: 0,
             maxAge: a && a.name === 'finisher' ? 13 : 10,
           });
         }
         const taotieMovingFast =
-          (EA && (EA.phase === 'strike' || (EA.phase === 'windup' && EA.dash > 4))) ||
-          Math.abs(sim.enemy.vx) > 1.1;
+          (EA && (EA.phase === 'strike' || (EA.phase === 'windup' && (EA.dash > 4 || EA.t > 5)))) ||
+          Math.abs(sim.enemy.vx) > 1.0 || sim.enemy.h > 2;
         if (taotieMovingFast && sim.realFrame % 2 === 0) {
           state.ghosts.push({
             actor: 'taotie',
+            assetKey: taotiePose.assetKey,
+            frameIdx: taotiePose.frameIdx,
             x: anc.taotieA.x + ps.jitter,
             y: anc.taotieA.y,
-            frameIdx: PING_PONG[Math.floor(state.taotiePhase) % PING_PONG.length],
-            lean: ps.lean,
+            shear: taotiePose.shear,
+            rot: taotiePose.rot,
+            scaleMul: taotiePose.scaleMul,
             st: ps.st,
             age: 0,
             maxAge: 9,
@@ -1041,7 +1311,7 @@
       const tx = anc.taotieCore.x;
       const ty = anc.taotieCore.y;
       for (let i = 0; i < 12; i++) {
-        const u = i / 11; // 0..1
+        const u = i / 11;
         let sx, sy, ex, ey;
         if (sim.view === 'side') {
           sx = anc.heroCore.x - 125 + (i % 4) * 32;
@@ -1055,7 +1325,6 @@
           ex = tx + 205;
           ey = ty - Math.sin(fanA) * 58;
         } else {
-          // iso: 从西南高空剑阵向东北饕餮倾斜贯穿
           sx = anc.heroCore.x - 125 + u * 52;
           sy = anc.heroCore.y - 96 + u * 140;
           ex = tx + 190;
@@ -1072,113 +1341,111 @@
       }
     }
 
-    heroTopdownRot(ps) {
-      if (ps.reeling) return -0.22;
-      if (!ps.a) return Math.sin(ps.angle * 0.08) * 0.04;
-      if (ps.a.phase === 'windup') return -0.24 * easeOut(ps.a.t / ps.a.T.windup);
-      if (ps.a.phase === 'active') return lerp(-0.22, 0.28, easeOut(ps.a.t / ps.a.T.active));
-      const p = ps.a.t / ps.a.T.recover;
-      return p < 0.35 ? 0.26 : lerp(0.26, 0, easeInOut((p - 0.35) / 0.65));
-    }
+    // ---------------------------------------------------------------- Unified Character Renderer (Idle + Action + Flash + Ghost)
+    drawHeroFrame(ctx, view, assetKey, frameIdx, x, y, opts) {
+      const { scaleMul = 1, shear = 0, rot = 0, st = 0, flash = false, charge = false, ghostAlpha = 0, time = 0, isAction = false } = opts;
+      const spec = SPRITE_SPECS[assetKey];
+      if (!spec) return;
 
-    // ---------------------------------------------------------------- Character Rendering (WebP Strips + Topdown)
-    drawHeroSprite(ctx, view, x, y, frameIdx, opts) {
-      const { scaleMul = 1, shear = 0, rot = 0, st = 0, flash = false, charge = false, ghostAlpha = 0, time = 0 } = opts;
+      let src = ASSETS[assetKey];
+      if (ghostAlpha > 0) src = getTintedAsset(assetKey, C.qing, 'ghost');
+      else if (flash) src = getTintedAsset(assetKey, '#ffffff', 'white');
+      if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
+      const chargeOverlay = (!ghostAlpha && !flash && charge) ? getTintedAsset(assetKey, '#a8f6ff', 'charge') : null;
+
+      const totalW = src.naturalWidth || src.width;
+      const fh = src.naturalHeight || src.height;
+      const fw = totalW / spec.frames;
+      const clampedIdx = clamp(frameIdx, 0, spec.frames - 1);
+      const ax = fw * spec.axRatio;
+      const ay = fh * spec.ayRatio;
+
       if (view === 'topdown') {
-        const key = 'hero_topdown';
-        let src = ASSETS[key];
-        if (ghostAlpha > 0) src = getTintedAsset(key, C.qing, 'ghost');
-        else if (flash) src = getTintedAsset(key, '#ffffff', 'white');
-        else if (charge) src = getTintedAsset(key, '#b5f6ff', 'charge');
-        if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
-
-        const w = src.naturalWidth || src.width;
-        const h = src.naturalHeight || src.height;
-        const breath = ghostAlpha > 0 ? 1 : 1 + Math.sin(time * 0.09) * 0.018;
+        const breath = ghostAlpha > 0 || isAction ? 1 : 1 + Math.sin(time * 0.09) * 0.018;
         const sc = LAYOUT.topdown.heroScale * scaleMul;
         ctx.save();
         if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
         ctx.translate(x, y);
-        ctx.rotate(rot);
+        if (rot) ctx.rotate(rot);
         ctx.scale(sc * breath * (1 - st * 0.45), sc * breath * (1 + st * 0.55));
-        ctx.drawImage(src, -w * 0.5, -h * 0.5);
+        ctx.drawImage(src, clampedIdx * fw, 0, fw, fh, -ax, -ay, fw, fh);
+        if (chargeOverlay) {
+          ctx.globalAlpha = 0.36;
+          ctx.drawImage(chargeOverlay, clampedIdx * fw, 0, fw, fh, -ax, -ay, fw, fh);
+        }
         ctx.restore();
         return;
       }
 
-      const key = 'hero_side_strip';
-      let src = ASSETS[key];
-      if (ghostAlpha > 0) src = getTintedAsset(key, C.qing, 'ghost');
-      else if (flash) src = getTintedAsset(key, '#ffffff', 'white');
-      else if (charge) src = getTintedAsset(key, '#b5f6ff', 'charge');
-      if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
-
-      const totalW = src.naturalWidth || src.width;
-      const fh = src.naturalHeight || src.height;
-      const fw = totalW / 8;
       const cfg = view === 'iso' ? LAYOUT.iso : LAYOUT.side;
       const sc = cfg.heroScale * scaleMul;
-      const breath = ghostAlpha > 0 ? 1 : 1 + Math.sin(time * 0.085) * 0.012;
+      const breath = ghostAlpha > 0 || isAction ? 1 : 1 + Math.sin(time * 0.085) * 0.012;
       const sx = sc * (1 + st * 0.55);
       const sy = sc * breath * (1 - st * 0.42);
-      const anchorY = fh * cfg.heroAnchorYRatio;
 
       ctx.save();
       if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
       ctx.translate(x, y + cfg.heroFootYOffset);
       if (shear) ctx.transform(1, 0, -shear * 0.048, 1, 0, 0);
+      if (rot) ctx.rotate(rot);
       ctx.scale(sx, sy);
-      ctx.drawImage(src, frameIdx * fw, 0, fw, fh, -fw * 0.5, -anchorY, fw, fh);
+      ctx.drawImage(src, clampedIdx * fw, 0, fw, fh, -ax, -ay, fw, fh);
+      if (chargeOverlay) {
+        ctx.globalAlpha = 0.36;
+        ctx.drawImage(chargeOverlay, clampedIdx * fw, 0, fw, fh, -ax, -ay, fw, fh);
+      }
       ctx.restore();
     }
 
-    drawTaotieSprite(ctx, view, x, y, frameIdx, opts) {
-      const { lean = 0, st = 0, raise = 0, punch = 0, flash = false, ghostAlpha = 0, time = 0 } = opts;
-      if (view === 'topdown') {
-        const key = 'taotie_topdown';
-        let src = ASSETS[key];
-        if (ghostAlpha > 0) src = getTintedAsset(key, '#6e1f24', 'ghost');
-        else if (flash) src = getTintedAsset(key, '#fffef8', 'white');
-        if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
+    drawTaotieFrame(ctx, view, assetKey, frameIdx, x, y, opts) {
+      const { scaleMul = 1, shear = 0, rot = 0, st = 0, flash = false, ghostAlpha = 0, time = 0, isAction = false } = opts;
+      const spec = SPRITE_SPECS[assetKey];
+      if (!spec) return;
 
-        const w = src.naturalWidth || src.width;
-        const h = src.naturalHeight || src.height;
-        const breath = ghostAlpha > 0 ? 1 : 1 + Math.sin(time * 0.075) * 0.02;
-        const sc = LAYOUT.topdown.taotieScale * (1 + raise * 0.06 + punch * 0.05);
-        const rot = raise * 0.14 - punch * 0.18 + lean * 0.015;
-        ctx.save();
-        if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
-        ctx.translate(x, y);
-        ctx.rotate(rot);
-        ctx.scale(sc * breath * (1 - st * 0.48), sc * breath * (1 + st * 0.62));
-        ctx.drawImage(src, -w * 0.5, -h * 0.5);
-        ctx.restore();
-        return;
-      }
-
-      const key = 'taotie_side_strip';
-      let src = ASSETS[key];
-      if (ghostAlpha > 0) src = getTintedAsset(key, '#6e1f24', 'ghost');
-      else if (flash) src = getTintedAsset(key, '#fffef8', 'white');
+      let src = ASSETS[assetKey];
+      if (ghostAlpha > 0) src = getTintedAsset(assetKey, '#6e1f24', 'ghost');
+      else if (flash) src = getTintedAsset(assetKey, '#fffef8', 'white');
       if (!src || (src instanceof HTMLImageElement && !isReady(src))) return;
 
       const totalW = src.naturalWidth || src.width;
       const fh = src.naturalHeight || src.height;
-      const fw = totalW / 8;
+      const fw = totalW / spec.frames;
+      const clampedIdx = clamp(frameIdx, 0, spec.frames - 1);
+      const ax = fw * spec.axRatio;
+      const ay = fh * spec.ayRatio;
+
+      if (view === 'topdown') {
+        const breath = ghostAlpha > 0 || isAction ? 1 : 1 + Math.sin(time * 0.075) * 0.02;
+        const sc = LAYOUT.topdown.taotieScale * scaleMul;
+        ctx.save();
+        if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
+        ctx.translate(x, y);
+        if (rot) ctx.rotate(rot);
+        ctx.scale(sc * breath * (1 - st * 0.48), sc * breath * (1 + st * 0.62));
+        ctx.drawImage(src, clampedIdx * fw, 0, fw, fh, -ax, -ay, fw, fh);
+        ctx.restore();
+        return;
+      }
+
       const cfg = view === 'iso' ? LAYOUT.iso : LAYOUT.side;
-      const sc = cfg.taotieScale * (1 + raise * 0.045);
-      const breath = ghostAlpha > 0 ? 1 : Math.sin(time * 0.075) * 0.018;
+      const sc = cfg.taotieScale * scaleMul;
+      const breath = ghostAlpha > 0 || isAction ? 0 : Math.sin(time * 0.075) * 0.018;
       const sx = sc * (1 + st * 0.56 - breath * 0.6);
       const sy = sc * (1 - st * 0.44 + breath);
-      const anchorY = fh * cfg.taotieAnchorYRatio;
-      const shear = lean * 0.032 - punch * 0.05;
 
       ctx.save();
       if (ghostAlpha > 0) ctx.globalAlpha = ghostAlpha;
       ctx.translate(x, y + cfg.taotieFootYOffset);
       if (shear) ctx.transform(1, 0, shear, 1, 0, 0);
+      if (rot) {
+        // 击飞浮空时围绕躯干中段轻旋，避免绕脚底大摆动
+        const pivotY = -fh * 0.42 * sy;
+        ctx.translate(0, pivotY);
+        ctx.rotate(rot);
+        ctx.translate(0, -pivotY);
+      }
       ctx.scale(sx, sy);
-      ctx.drawImage(src, frameIdx * fw, 0, fw, fh, -fw * 0.5, -anchorY, fw, fh);
+      ctx.drawImage(src, clampedIdx * fw, 0, fw, fh, -ax, -ay, fw, fh);
       ctx.restore();
     }
 
@@ -1231,13 +1498,10 @@
     // 古风墨玉暗金血槽（清晰呈现白金延迟血条残影 hpGhost）
     renderJadeHpBar(ctx, x, y, w, h, hp, ghost, fx, fill0, fill1) {
       ctx.save();
-      // 外圈焦墨托影
       ctx.fillStyle = 'rgba(10, 14, 20, 0.88)';
       ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
-      // 墨玉槽底
       ctx.fillStyle = '#151e22';
       ctx.fillRect(x, y, w, h);
-      // 白金延迟残影血条
       if (fx.hpGhost && ghost > hp) {
         const gw = Math.max(1, Math.round(w * clamp(ghost, 0, 1)));
         ctx.fillStyle = C.ghostHp;
@@ -1245,7 +1509,6 @@
         ctx.fillStyle = '#ffffff';
         ctx.fillRect(x + gw - 2, y, 2, h);
       }
-      // 主血量渐变
       const fw = Math.round(w * clamp(hp, 0, 1));
       if (fw > 0) {
         ctx.fillStyle = fill0;
@@ -1253,7 +1516,6 @@
         ctx.fillStyle = fill1;
         ctx.fillRect(x, y, fw, Math.max(2, Math.floor(h * 0.42)));
       }
-      // 暗金雕边外框 + 两端菱形金饰
       ctx.strokeStyle = C.gold;
       ctx.lineWidth = 1.4;
       ctx.strokeRect(x - 1.5, y - 1.5, w + 3, h + 3);
@@ -1333,7 +1595,7 @@
     renderFinisherWindupAura(ctx, cx, cy, p, ringAngle, isIso) {
       const ease = easeOut(p);
       const ring = getRuneRingSprite();
-      const sz = (118 + ease * 62);
+      const sz = 118 + ease * 62;
       ctx.save();
       ctx.translate(cx, cy);
       if (isIso) ctx.scale(1, 0.72);
@@ -1342,7 +1604,6 @@
       ctx.drawImage(ring, -sz * 0.5, -sz * 0.5, sz, sz);
       ctx.restore();
 
-      // 12 柄悬浮剑阵呈扇形灵光绽放
       for (let i = 0; i < 12; i++) {
         const u = i / 11;
         const a = -Math.PI * 0.85 + u * Math.PI * 1.15;
@@ -1371,14 +1632,11 @@
         const ang = Math.atan2(fs.ey - fs.sy, fs.ex - fs.sx);
         const alpha = p > 0.72 ? (1 - p) / 0.28 : Math.min(1, p * 4.5);
 
-        // 长尾流光剑气（苍青外辉 + 焦墨边缘 + 金白剑心）
         taperedStroke(ctx, [[xTail, yTail], [xHead, yHead]], 0.8, fs.width * 2.5, fs.width * 1.15, C.qing, alpha * 0.58);
         taperedStroke(ctx, [[xTail, yTail], [xHead, yHead]], 0.5, fs.width * 1.15, fs.width * 0.62, C.goldHi, alpha * 0.88);
         taperedStroke(ctx, [[lerp(xTail, xHead, 0.35), lerp(yTail, yHead, 0.35)], [xHead, yHead]], 0.4, fs.width * 0.65, 1.2, '#ffffff', alpha * 0.96);
-        // 巨型水墨青金飞剑本体
         drawSpiritSword(ctx, xHead, yHead, ang, fs.len, fs.width, alpha * 0.98, true);
       }
-      // 剑阵贯体水墨震波
       if (maxHitGlow > 0.05 && anc) {
         ctx.save();
         ctx.translate(anc.taotieCore.x, anc.taotieCore.y);
@@ -1401,12 +1659,10 @@
         ctx.fillStyle = '#090c12';
         ctx.fillRect(0, 0, CW, bar);
         ctx.fillRect(0, CH - bar, CW, bar);
-        // 暗金映画饰线
         ctx.fillStyle = `rgba(207, 166, 78, ${(0.5 * finK).toFixed(3)})`;
         ctx.fillRect(0, bar, CW, 1.5);
         ctx.fillRect(0, CH - bar - 1.5, CW, 1.5);
 
-        // 古篆朱印「万剑归宗」（带落印微弹）
         const seal = getFinisherSealSprite();
         const age = state.sealAge >= 0 ? state.sealAge : 8;
         const stampScale = age < 4 ? lerp(1.36, 1.0, easeOut(age / 4)) : 1.0;
@@ -1478,10 +1734,14 @@
       const state = this.getState(sim);
       const anc = this.computeAnchors(sim);
       const ps = this.computePoseStates(sim);
-      this.stepState(sim, state, anc, ps);
+      const heroPose = this.resolveHeroPose(sim, state, ps);
+      const taotiePose = this.resolveTaotiePose(sim, state, ps);
+      this.stepState(sim, state, anc, ps, heroPose, taotiePose);
 
-      const heroFrame = PING_PONG[Math.floor(state.heroPhase) % PING_PONG.length];
-      const taotieFrame = PING_PONG[Math.floor(state.taotiePhase) % PING_PONG.length];
+      // 步进后重采样待机帧，确保当帧即反映推进后的 Ping-Pong 相位
+      const finalHeroPose = heroPose.isAction ? heroPose : this.resolveHeroPose(sim, state, ps);
+      const finalTaotiePose = taotiePose.isAction ? taotiePose : this.resolveTaotiePose(sim, state, ps);
+      const heroLiftY = sim.view === 'topdown' ? 0 : finalHeroPose.liftY;
 
       ctx.save();
       ctx.fillStyle = dark ? C.night1 : C.paper2;
@@ -1492,7 +1752,6 @@
       const bgKey = sim.view === 'topdown' ? 'bg_topdown' : (sim.view === 'iso' ? 'bg_iso' : 'bg_side');
       const bgImg = ASSETS[bgKey];
       if (isReady(bgImg)) {
-        // 震屏时稍微外扩防边缘露白；斜 45° 微调下移令浮空青崖石台稳稳托住剑修与饕餮双足
         if (sim.view === 'iso') {
           ctx.drawImage(bgImg, -18, -10, CW + 36, CH + 44);
         } else {
@@ -1514,9 +1773,10 @@
         this.renderMistLayer(ctx, CW, CH, state.time, dark);
       }
 
-      // 4. 接地水墨投影（随腾空高度收缩变淡）
+      // 4. 接地水墨投影（随击飞/腾跃/御风凌空高度动态收缩变淡，稳固空间感）
       const shadowImg = getShadowSprite();
-      const kShScale = clamp(1 - sim.kH * 0.014, 0.45, 1);
+      const totalHeroAir = sim.kH + Math.max(0, -finalHeroPose.liftY) / S;
+      const kShScale = clamp(1 - totalHeroAir * 0.015, 0.42, 1);
       const eShScale = clamp(1 - e.h * 0.014, 0.45, 1);
       ctx.save();
       ctx.globalAlpha = dark ? 0.85 : 0.72;
@@ -1562,10 +1822,10 @@
         }
       }
 
-      // 6. 终结技蓄力剑阵 + 暗金旋转符环（位于角色后层）
+      // 6. 终结技蓄力剑阵 + 暗金旋转符环（位于角色后层，随御风凌空上移）
       if (ps.finCharge && fx.smear) {
         const p = ps.a.t / ps.a.T.windup;
-        this.renderFinisherWindupAura(ctx, anc.heroCore.x, anc.heroCore.y, p, state.ringAngle, sim.view === 'iso');
+        this.renderFinisherWindupAura(ctx, anc.heroCore.x, anc.heroCore.y + heroLiftY, p, state.ringAngle, sim.view === 'iso');
       }
 
       // 7. 饕餮反扑黑红煞气漩涡（蓄力与出爪前段）
@@ -1584,43 +1844,45 @@
         }
       }
 
-      // 9. 身法水墨残影（苍青剑修残影 / 黑红饕餮残影）
+      // 9. 身法水墨残影（跟随真实动作图集 assetKey + frameIdx 的苍青 / 黑红剪影）
       if (fx.smear) {
         for (const g of state.ghosts) {
           const gp = g.age / g.maxAge;
           const ga = Math.pow(1 - gp, 1.5) * 0.44;
           if (g.actor === 'hero') {
-            this.drawHeroSprite(ctx, sim.view, g.x - gp * 10, g.y, g.frameIdx, {
-              shear: g.shear, rot: g.rot, ghostAlpha: ga, time: state.time,
+            this.drawHeroFrame(ctx, sim.view, g.assetKey, g.frameIdx, g.x - gp * 10, g.y, {
+              shear: g.shear, rot: g.rot, scaleMul: g.scaleMul || 1, ghostAlpha: ga, time: state.time, isAction: true,
             });
           } else {
-            this.drawTaotieSprite(ctx, sim.view, g.x + gp * 8, g.y, g.frameIdx, {
-              lean: g.lean, st: g.st, ghostAlpha: ga * 0.85, time: state.time,
+            this.drawTaotieFrame(ctx, sim.view, g.assetKey, g.frameIdx, g.x + gp * 8, g.y, {
+              shear: g.shear, rot: g.rot, scaleMul: g.scaleMul || 1, st: g.st || 0, ghostAlpha: ga * 0.85, time: state.time, isAction: true,
             });
           }
         }
       }
 
-      // 10. 角色本体渲染（斜 45° 按 groundY 深度排序；横版/俯视饕餮在后、剑修在前）
-      const heroLevitate = ps.finCharge && fxActive ? -easeOut(ps.a.t / ps.a.T.windup) * 7 : 0;
+      // 10. 角色本体渲染（三视角与无反馈对照画布均完整播放真实动作帧；斜 45° 深度排序）
       const drawTaotieActor = () => {
-        this.drawTaotieSprite(ctx, sim.view, anc.taotieA.x + ps.jitter, anc.taotieA.y, taotieFrame, {
-          lean: ps.lean,
+        this.drawTaotieFrame(ctx, sim.view, finalTaotiePose.assetKey, finalTaotiePose.frameIdx, anc.taotieA.x + ps.jitter, anc.taotieA.y, {
+          shear: finalTaotiePose.shear,
+          rot: finalTaotiePose.rot,
+          scaleMul: finalTaotiePose.scaleMul,
           st: ps.st,
-          raise: ps.raise,
-          punch: ps.punch,
           flash: e.flash > 0 && fx.flash,
           time: state.time,
+          isAction: finalTaotiePose.isAction,
         });
       };
       const drawHeroActor = () => {
-        this.drawHeroSprite(ctx, sim.view, anc.heroA.x + ps.kJitter, anc.heroA.y + heroLevitate, heroFrame, {
-          shear: ps.shear,
-          rot: this.heroTopdownRot(ps),
+        this.drawHeroFrame(ctx, sim.view, finalHeroPose.assetKey, finalHeroPose.frameIdx, anc.heroA.x + ps.kJitter, anc.heroA.y + heroLiftY, {
+          shear: finalHeroPose.shear,
+          rot: finalHeroPose.rot,
+          scaleMul: finalHeroPose.scaleMul,
           st: fx.squash ? state.heroSt : 0,
           flash: sim.kFlash > 0 && fx.flash,
           charge: ps.finCharge && fx.flash && (f % 8 < 2),
           time: state.time,
+          isAction: finalHeroPose.isAction,
         });
       };
 
@@ -1737,15 +1999,16 @@
 
       // 18. 古风墨玉暗金血槽（清晰呈现 hpGhost 白金延迟残影，置于伤害数字之下防遮挡）
       const cyTop = Math.round(sim.H * 0.52) * S;
+      const taotieRearLift = (finalTaotiePose.assetKey === 'taotie_action_strip' && finalTaotiePose.frameIdx === 1) ? 26 : 0;
       if (sim.view === 'topdown') {
         this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.min(CH - 22, Math.round(cyTop + 56)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
         this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.min(CH - 22, Math.round(cyTop + 68)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
       } else if (sim.view === 'iso') {
-        this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.max(10, Math.round(anc.heroA.y - 138)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
-        this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.max(10, Math.round(anc.taotieA.y - 142)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
+        this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.max(10, Math.round(anc.heroA.y + heroLiftY - 138)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
+        this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.max(10, Math.round(anc.taotieA.y - 142 - taotieRearLift)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
       } else {
-        this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.max(10, Math.round(anc.heroA.y - 150)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
-        this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.max(10, Math.round(anc.taotieA.y - 158)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
+        this.renderJadeHpBar(ctx, Math.round(anc.heroA.x - 32 + ps.kJitter), Math.max(10, Math.round(anc.heroA.y + heroLiftY - 150)), 64, 7, sim.kHp, sim.kGhost, fx, C.jade0, C.jade1);
+        this.renderJadeHpBar(ctx, Math.round(anc.taotieA.x - 44 + ps.jitter), Math.max(10, Math.round(anc.taotieA.y - 158 - taotieRearLift)), 88, 9, e.hp, e.ghost, fx, C.red, C.redHi);
       }
 
       // 19. 伤害数字与输入缓冲标签（置于血槽之上保证清晰可读）
@@ -1763,11 +2026,11 @@
       }
       for (const t of sim.tags) {
         if (sim.view === 'iso') {
-          this.renderTag(ctx, anc.heroA.x, Math.max(18, anc.heroA.y - 122 - t.age), t.text, t.age);
+          this.renderTag(ctx, anc.heroA.x, Math.max(18, anc.heroA.y + heroLiftY - 122 - t.age), t.text, t.age);
         } else if (sim.view === 'topdown') {
           this.renderTag(ctx, anc.heroA.x, Math.max(18, cyTop - 62 - t.age), t.text, t.age);
         } else {
-          this.renderTag(ctx, anc.heroA.x, Math.max(18, anc.heroA.y - 134 - t.age), t.text, t.age);
+          this.renderTag(ctx, anc.heroA.x, Math.max(18, anc.heroA.y + heroLiftY - 134 - t.age), t.text, t.age);
         }
       }
 
@@ -1782,6 +2045,7 @@
     InkRenderer,
     PALETTE: C,
     LAYOUT,
+    SPRITE_SPECS,
     assets: ASSETS,
     whenReady: () => READY_PROMISE,
   };

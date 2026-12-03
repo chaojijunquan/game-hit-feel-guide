@@ -176,8 +176,8 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
     </td>
     <td width="50%" valign="top">
       <b>🖌️ 鬼谷水墨仙侠风 · 剑修斩《山海经》饕餮</b><br>
-      <sub>OpenAI gpt-image-2.6-sunburst 三视角工笔原画 + Doubao-Seedance-2.5-flash (261115) 真视频 8 帧去水印序列帧（14 步 Ping-Pong 循环），护体四灵剑、身法残影、飞白剑罡与「万剑归宗」60fps 特效</sub><br><br>
-      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink"><img src="images/lab-ink-screenshot.png" alt="鬼谷水墨仙侠风打击感实验室界面：白衣剑修在三视角同步施展万剑归宗斩向山海经饕餮" width="100%"></a>
+      <sub>11 件工笔水墨 WebP：OpenAI gpt-image-2.6-sunburst 三视角原画与 90° 俯视动作图集 + Doubao-Seedance-2.5-flash (261115) 待机及 3 段侧视战斗真视频动作序列帧（挥剑、腾空重劈、凌空万剑归宗、饕餮人立猛扑、横剑格挡与击飞浮空，全覆盖三视角与无反馈对照），配 60fps 护体四灵剑、真实招式残影与飞白剑罡</sub><br><br>
+      <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink"><img src="images/lab-ink-screenshot.png" alt="鬼谷水墨仙侠风打击感实验室界面：白衣剑修凌空剑指前方施展万剑归宗将山海经饕餮击飞浮空，三视角与无反馈对照同步展示真武侠肢体动作" width="100%"></a>
     </td>
   </tr>
 </table>
@@ -192,8 +192,8 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
 demo/
   hit-feel-lab.html        交互实验室（经典像素 / 鬼谷水墨双风格 × 三视角同屏同步）
   engine/hitfeel.js        像素引擎（实验室和所有 GIF 共用，60Hz 确定性模拟）
-  engine/inkfeel.js        鬼谷水墨御剑渲染器（14 步 Ping-Pong 动态 / 护体四灵剑 / 身法残影 / 飞白剑罡 / 万剑归宗）
-  assets/ink/              三视角工笔水墨 WebP 底图与 Seedance 2.5 Flash 真视频 8 帧去水印图集（7 件共 342 KB）
+  engine/inkfeel.js        鬼谷水墨御剑渲染器（全招式动作状态机 / 14 步 Ping-Pong 待机 / 真实招式残影 / 护体四灵剑 / 飞白剑罡 / 万剑归宗）
+  assets/ink/              11 件工笔水墨 WebP（三视角底图、Seedance 2.5 Flash 待机与 3 段侧视战斗动作图集、gpt-image-2.6 90° 俯视动作图集，共 612 KB）
 code/                      Godot 4 / Phaser / Unity 参考实现
 images/
   gif00 ~ gif05            动态演示
