@@ -7,7 +7,8 @@
   'use strict';
 
   const S = 3; // 逻辑坐标 (220×110) -> 高清画布 (660×330)
-  const STRIP_FRAMES = 8; // θ = 2π * k / 8 精确首尾无缝 8 帧周期循环
+  // Seedance 2.5 Flash 真视频 8 帧图集：14 步 Ping-Pong 无缝往返循环，消除首尾跳切
+  const PING_PONG = [0, 1, 2, 3, 4, 5, 6, 7, 6, 5, 4, 3, 2, 1];
 
   const C = {
     paper0: '#f3ece0',
@@ -753,11 +754,11 @@
       state.time += dt;
       state.ringAngle += dt * 0.045;
 
-      // 1. 8 帧 θ = 2π·k/8 首尾无缝连续循环（待机约 10.5~11.5fps，招式/奔袭动态提速，顿帧时定格增强打击感）
+      // 1. Seedance 2.5 Flash 真视频 8 帧 14 步 Ping-Pong 无缝往返循环（待机约 10.5~11.5fps，招式/奔袭动态提速，顿帧定格）
       const heroSpeed = ps.a ? (ps.a.phase === 'active' ? 0.34 : 0.25) : (sim.kWalk ? 0.24 : 0.185);
       const taotieSpeed = ps.EA ? 0.30 : (sim.enemy.hurt > 0 ? 0.24 : (sim.enemy.walk ? 0.22 : 0.17));
-      state.heroPhase = (state.heroPhase + bodyDt * heroSpeed) % STRIP_FRAMES;
-      state.taotiePhase = (state.taotiePhase + bodyDt * taotieSpeed) % STRIP_FRAMES;
+      state.heroPhase = (state.heroPhase + bodyDt * heroSpeed) % PING_PONG.length;
+      state.taotiePhase = (state.taotiePhase + bodyDt * taotieSpeed) % PING_PONG.length;
 
       // 剑修受击弹簧挤压回弹
       if (sim.kHurt > state.lastKHurt && fx.squash) {
@@ -955,7 +956,7 @@
             actor: 'hero',
             x: anc.heroA.x + ps.kJitter,
             y: anc.heroA.y,
-            frameIdx: Math.floor(state.heroPhase) % STRIP_FRAMES,
+            frameIdx: PING_PONG[Math.floor(state.heroPhase) % PING_PONG.length],
             shear: ps.shear,
             rot: this.heroTopdownRot(ps),
             age: 0,
@@ -970,7 +971,7 @@
             actor: 'taotie',
             x: anc.taotieA.x + ps.jitter,
             y: anc.taotieA.y,
-            frameIdx: Math.floor(state.taotiePhase) % STRIP_FRAMES,
+            frameIdx: PING_PONG[Math.floor(state.taotiePhase) % PING_PONG.length],
             lean: ps.lean,
             st: ps.st,
             age: 0,
@@ -1479,8 +1480,8 @@
       const ps = this.computePoseStates(sim);
       this.stepState(sim, state, anc, ps);
 
-      const heroFrame = Math.floor(state.heroPhase) % STRIP_FRAMES;
-      const taotieFrame = Math.floor(state.taotiePhase) % STRIP_FRAMES;
+      const heroFrame = PING_PONG[Math.floor(state.heroPhase) % PING_PONG.length];
+      const taotieFrame = PING_PONG[Math.floor(state.taotiePhase) % PING_PONG.length];
 
       ctx.save();
       ctx.fillStyle = dark ? C.night1 : C.paper2;

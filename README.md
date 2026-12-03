@@ -176,7 +176,7 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
     </td>
     <td width="50%" valign="top">
       <b>🖌️ 鬼谷水墨仙侠风 · 剑修斩《山海经》饕餮</b><br>
-      <sub>OpenAI gpt-image-2.6-sunburst 三视角工笔原画 + 1K 分层流体网格 8 帧循环动态，护体四灵剑、身法残影、飞白剑罡与「万剑归宗」60fps 特效</sub><br><br>
+      <sub>OpenAI gpt-image-2.6-sunburst 三视角工笔原画 + Doubao-Seedance-2.5-flash (261115) 真视频 8 帧去水印序列帧（14 步 Ping-Pong 循环），护体四灵剑、身法残影、飞白剑罡与「万剑归宗」60fps 特效</sub><br><br>
       <a href="https://chaojijunquan.github.io/game-hit-feel-guide/demo/hit-feel-lab.html?style=ink"><img src="images/lab-ink-screenshot.png" alt="鬼谷水墨仙侠风打击感实验室界面：白衣剑修在三视角同步施展万剑归宗斩向山海经饕餮" width="100%"></a>
     </td>
   </tr>
@@ -192,8 +192,8 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
 demo/
   hit-feel-lab.html        交互实验室（经典像素 / 鬼谷水墨双风格 × 三视角同屏同步）
   engine/hitfeel.js        像素引擎（实验室和所有 GIF 共用，60Hz 确定性模拟）
-  engine/inkfeel.js        鬼谷水墨御剑渲染器（护体四灵剑 / 身法残影 / 飞白剑罡 / 万剑归宗）
-  assets/ink/              三视角工笔水墨 WebP 底图与 8 帧分层流体网格循环图集（7 件共 330 KB）
+  engine/inkfeel.js        鬼谷水墨御剑渲染器（14 步 Ping-Pong 动态 / 护体四灵剑 / 身法残影 / 飞白剑罡 / 万剑归宗）
+  assets/ink/              三视角工笔水墨 WebP 底图与 Seedance 2.5 Flash 真视频 8 帧去水印图集（7 件共 342 KB）
 code/                      Godot 4 / Phaser / Unity 参考实现
 images/
   gif00 ~ gif05            动态演示
