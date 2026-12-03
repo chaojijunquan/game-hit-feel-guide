@@ -1,44 +1,132 @@
-# 游戏打击感指南 · Game Hit Feel Guide
+<div align="center">
 
-<p align="center"><img src="images/gif00-hero-combo.gif" alt="像素骑士对绿色巨兽打出轻、轻、重、终结技四段连招，七个反馈通道全开" width="100%"></p>
+# 游戏打击感指南
 
-一份给独立游戏开发者和 AI 编程助手用的打击感手册：怎么给命中加**闪白、顿帧、击退、震屏、分层音效、输入缓冲**，怎么逐帧评测，怎么把「做爽一点」翻译成带数值的施工单。
+**Game Hit Feel Guide** · 让每一次命中「顿了，但不卡」
 
-A hands-on hit-feel handbook (Chinese): a playable pixel lab, side-by-side GIFs, light/dark diagrams, Godot 4 / Phaser / Unity snippets, and three agent skills for briefing, implementing and evaluating hit feedback.
+[![License: MIT](https://img.shields.io/badge/License-MIT-a7f070?style=flat-square)](LICENSE)
+[![Godot 4](https://img.shields.io/badge/Godot-4.x-478cbf?style=flat-square&logo=godotengine&logoColor=white)](code/godot)
+[![Phaser 3](https://img.shields.io/badge/Phaser-3-8f5cf7?style=flat-square)](code/phaser)
+[![Unity](https://img.shields.io/badge/Unity-C%23-222c37?style=flat-square&logo=unity&logoColor=white)](code/unity)
+[![Agent Skills](https://img.shields.io/badge/Agent%20Skills-3-ffcd75?style=flat-square)](skills)
 
+[**🎮 交互实验室**](demo/hit-feel-lab.html) · [**📖 图文指南**](打击感指南.md) · [**🧩 Agent Skills**](#三个-agent-skill) · [**🎬 动图演示**](#动图演示)
+
+<img src="images/gif00-hero-combo.gif" alt="像素骑士对绿色巨兽打出轻、轻、重、终结技四段连招：闪白、顿帧、刀光、火花、击退、震屏、伤害数字、终结技黑边与放射线全部开启" width="100%">
+
+<sub>轻 → 轻 → 重 → 终结技，七个反馈通道全开。画面由仓库内像素引擎逐帧渲染，不是商业游戏录屏。</sub>
+
+</div>
+
+---
+
+一份给独立游戏开发者和 AI 编程助手用的**打击感实战手册**：
+
+- **怎么做**：闪白、顿帧、击退、trauma 震屏、分层命中音、输入缓冲、伤害数字 —— 七个通道、四档力度的起步数值和避坑清单
+- **怎么验**：60fps 带声录屏逐帧取证，E1–E8 八项五分制，附取证脚本
+- **怎么说**：把「做爽一点」「手感丝滑点」翻译成带数值、能验收的施工单，直接丢给 Claude Code / Codex / Antigravity
+
+> [!NOTE]
 > 文中数值都是**起步值**，不是标准答案。格斗游戏顿帧常在 9–15 帧，动作 / 肉鸽 1–6 帧，割草更短。改完一定要真人试玩。
 
-## 先玩再看
+## 动图演示
 
-**[`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)** —— 双击用浏览器打开，不用装任何东西。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <b>① 同一刀重击：无反馈 vs 七通道</b><br>
+      <sub>上排只扣血；下排闪白 → 定格 → 击退 → 碎块，底部时间轴标出每个阶段</sub><br><br>
+      <img src="images/gif01-hit-sequence-demo.gif" alt="同一刀重击的无反馈与七通道全开对比" width="100%">
+    </td>
+    <td width="50%" valign="top">
+      <b>② 分级顿帧：轻 2f · 重 6f · 终结 10f</b><br>
+      <sub>三条命中对齐在同一帧，看顿帧、震屏、击退如何拉开层次</sub><br><br>
+      <img src="images/gif03-tiered-hitstop-demo.gif" alt="轻击、重击、终结技三档顿帧同帧对比" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>③ 震屏：每帧随机 vs trauma² 平滑噪声</b><br>
+      <sub>同样的 trauma，只换偏移的生成方式；底部是实时偏移曲线</sub><br><br>
+      <img src="images/gif02-trauma-shake-demo.gif" alt="每帧随机震屏与 trauma 平方平滑噪声震屏对比" width="100%">
+    </td>
+    <td width="50%" valign="top">
+      <b>④ 输入缓冲：提前按的键别丢</b><br>
+      <sub>同一串 K → J → L：无缓冲被吞成 2 HIT，缓冲 8 帧打满 3 HIT</sub><br><br>
+      <img src="images/gif05-input-buffer-demo.gif" alt="无输入缓冲吞键与有缓冲连招顺出对比" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <b>⑤ 土狼时间：离开平台后仍可起跳</b><br>
+      <sub>都在冲出边缘 4 帧后才按跳：没有土狼时间直接掉坑</sub><br><br>
+      <img src="images/gif04-coyote-time-demo.gif" alt="无土狼时间坠落与有土狼时间成功起跳对比" width="100%">
+    </td>
+    <td width="50%" valign="top">
+      <b>⑥ 交互实验室：自己按键对比</b><br>
+      <sub>J / K / L 出招、H 让巨兽反击；十个通道开关、五个参数滑条、实时合成音效</sub><br><br>
+      <a href="demo/hit-feel-lab.html"><img src="images/lab-screenshot.png" alt="打击感实验室界面：上下两个画面对比无反馈与你的配置，右侧是通道开关和参数" width="100%"></a>
+    </td>
+  </tr>
+</table>
 
-- `J` 轻击　`K` 重击　`L` 终结技　`H` 让巨兽反击（骑士挨打，同样有完整受击反馈）　`M` 静音
-- 上下两个画面同步出招：上面「无反馈」，下面是你的配置
-- 右侧逐个开关通道、拖动顿帧 / 震屏 / 闪白 / 缓冲参数；声音全部实时合成
-
-## 一眼看懂
-
-| | |
-|---|---|
-| **同一刀重击：无反馈 vs 七通道**<br><img src="images/gif01-hit-sequence-demo.gif" width="100%"> | **分级顿帧：轻 2f · 重 6f · 终结 10f**<br><img src="images/gif03-tiered-hitstop-demo.gif" width="100%"> |
-| **震屏：每帧随机 vs trauma² 平滑噪声**<br><img src="images/gif02-trauma-shake-demo.gif" width="100%"> | **输入缓冲：提前按的键别丢**<br><img src="images/gif05-input-buffer-demo.gif" width="100%"> |
+## 图解
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/dark/fig01-channels.png">
-  <img alt="一次命中等于七个通道同时响应" src="images/diagrams/light/fig01-channels.png" width="100%">
+  <img alt="一次命中等于七个通道同时响应：视觉、时间、镜头、物理、音频、输入、UI" src="images/diagrams/light/fig01-channels.png" width="100%">
 </picture>
 
-完整图文正文：**[打击感指南.md](打击感指南.md)**（顿帧、震屏、视觉与物理、音频、输入、分档配方、架构、常见错误、评测、参考资料）。示意图自动跟随 GitHub 的浅色 / 深色主题。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="打击感指南.md#2-时间顿帧hitstop">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/dark/fig02-hitstop-timeline.png">
+          <img alt="顿帧时间轴" src="images/diagrams/light/fig02-hitstop-timeline.png" width="100%">
+        </picture>
+      </a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="打击感指南.md#3-镜头trauma-震屏">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/dark/fig03-trauma-shake.png">
+          <img alt="trauma 震屏模型" src="images/diagrams/light/fig03-trauma-shake.png" width="100%">
+        </picture>
+      </a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="打击感指南.md#7-分档配方与架构">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/dark/fig07-tier-recipe.png">
+          <img alt="四档反馈配方" src="images/diagrams/light/fig07-tier-recipe.png" width="100%">
+        </picture>
+      </a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="打击感指南.md#7-分档配方与架构">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="images/diagrams/dark/fig09-feedback-director.png">
+          <img alt="反馈导演架构" src="images/diagrams/light/fig09-feedback-director.png" width="100%">
+        </picture>
+      </a>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>14 张示意图都有浅色 / 深色两套，自动跟随 GitHub 主题。完整图文见 <a href="打击感指南.md"><b>打击感指南.md</b></a>：顿帧、震屏、视觉与物理、音频、输入、分档配方、架构、常见错误、评测、参考资料。</sub></p>
 
 ## 三个 Agent Skill
 
 | Skill | 什么时候用 | 带了什么 |
-|---|---|---|
-| [`game-hit-feel-brief`](skills/game-hit-feel-brief/SKILL.md) | 动手前：把「打击感弱、手感不跟手」变成带数值、能验收的任务卡 | 形容词 → 施工词对照表、按品类的起步值 |
-| [`game-hit-feel-add`](skills/game-hit-feel-add/SKILL.md) | 写代码：搭 FeedbackDirector，按四档接入七个通道 | 分档表、常见坑、Godot / Phaser / Unity 参考实现 |
-| [`game-hit-feel-eval`](skills/game-hit-feel-eval/SKILL.md) | 验收：60fps 录屏逐帧取证，E1–E8 打分，出 P0 / P1 / P2 清单 | 评分细则、`frame_probe.py` 取证脚本 |
+|:--|:--|:--|
+| [**brief**](skills/game-hit-feel-brief/SKILL.md)<br><sub>game-hit-feel-brief</sub> | 动手前：把「打击感弱、手感不跟手」变成带数值、能验收的任务卡 | 形容词 → 施工词对照表、按品类的起步值 |
+| [**add**](skills/game-hit-feel-add/SKILL.md)<br><sub>game-hit-feel-add</sub> | 写代码：搭 FeedbackDirector，按四档接入七个通道 | 分档表、常见坑、Godot / Phaser / Unity 参考实现 |
+| [**eval**](skills/game-hit-feel-eval/SKILL.md)<br><sub>game-hit-feel-eval</sub> | 验收：60fps 录屏逐帧取证，E1–E8 打分，出 P0 / P1 / P2 清单 | 评分细则、`frame_probe.py` 取证脚本 |
 
-每个 skill 目录都是自包含的（参考资料和代码都在里面），复制到任意 agent 的 skills 目录即可。请复制文件夹，不要只建软链接（有的工具会跳过链接）。
+每个 skill 目录都是自包含的（参考资料和代码都在里面）。请复制文件夹，不要只建软链接（有的工具会跳过链接）。
 
 ```bash
 # 一键装到 Claude Code / Codex / Antigravity / Antigravity CLI / Kimi Code
@@ -52,6 +140,12 @@ cp -R skills/game-hit-feel-* ~/.agents/skills/
 ```
 
 装好后直接说：「用 game-hit-feel-brief 给近战写一张任务卡」「给这场战斗加打击感」「按 E1–E8 评测这段录屏」。
+
+## 快速开始
+
+1. **先玩**：下载仓库，双击 [`demo/hit-feel-lab.html`](demo/hit-feel-lab.html)，不用装任何东西。`J` 轻击、`K` 重击、`L` 终结技、`H` 让巨兽反击（骑士挨打也有完整受击反馈）、`M` 静音。
+2. **再读**：[打击感指南.md](打击感指南.md) 第 0 节是一页速览，第 12 节是可以直接复制给 AI 的指令模板。
+3. **接进项目**：[`code/`](code/) 里有 Godot 4 / Phaser 3 / Unity 的顿帧、震屏、闪白和反馈导演参考实现。
 
 ## 目录
 
@@ -69,13 +163,16 @@ scripts/                   skill 一键安装脚本
 source-notes/              重新生成 GIF 和示意图的脚本
 ```
 
-重新生成全部图片：
+<details>
+<summary>重新生成全部图片</summary>
 
 ```bash
 pip install playwright pillow numpy imageio-ffmpeg && playwright install chromium
 python source-notes/record_gifs.py        # 6 个 GIF（逐帧驱动像素引擎录制）
 python source-notes/render_diagrams.py    # 14 张示意图 × 浅色 / 深色
 ```
+
+</details>
 
 ## 内容来源与授权
 
