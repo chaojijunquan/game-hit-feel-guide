@@ -35,36 +35,36 @@
   <tr>
     <td width="50%" valign="top">
       <b>① 同一刀重击：无反馈 vs 七通道</b><br>
-      <sub>上排只扣血；下排闪白 → 定格 → 击退 → 碎块，底部时间轴标出每个阶段</sub><br><br>
+      <sub>上排只扣血；下排闪白 → 定格 → 击退 → 碎块</sub><br><br>
       <img src="images/gif01-hit-sequence-demo.gif" alt="同一刀重击的无反馈与七通道全开对比" width="100%">
     </td>
     <td width="50%" valign="top">
       <b>② 分级顿帧：轻 2f · 重 6f · 终结 10f</b><br>
-      <sub>三条命中对齐在同一帧，看顿帧、震屏、击退如何拉开层次</sub><br><br>
+      <sub>三条命中对齐同一帧，层次一眼可分</sub><br><br>
       <img src="images/gif03-tiered-hitstop-demo.gif" alt="轻击、重击、终结技三档顿帧同帧对比" width="100%">
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <b>③ 震屏：每帧随机 vs trauma² 平滑噪声</b><br>
-      <sub>同样的 trauma，只换偏移的生成方式；底部是实时偏移曲线</sub><br><br>
+      <sub>同样的 trauma，只换偏移的生成方式</sub><br><br>
       <img src="images/gif02-trauma-shake-demo.gif" alt="每帧随机震屏与 trauma 平方平滑噪声震屏对比" width="100%">
     </td>
     <td width="50%" valign="top">
       <b>④ 输入缓冲：提前按的键别丢</b><br>
-      <sub>同一串 K → J → L：无缓冲被吞成 2 HIT，缓冲 8 帧打满 3 HIT</sub><br><br>
+      <sub>K → J → L：无缓冲 2 HIT，有缓冲 3 HIT</sub><br><br>
       <img src="images/gif05-input-buffer-demo.gif" alt="无输入缓冲吞键与有缓冲连招顺出对比" width="100%">
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
       <b>⑤ 土狼时间：离开平台后仍可起跳</b><br>
-      <sub>都在冲出边缘 4 帧后才按跳：没有土狼时间直接掉坑</sub><br><br>
+      <sub>冲出边缘 4 帧后才按跳，照样跳过去</sub><br><br>
       <img src="images/gif04-coyote-time-demo.gif" alt="无土狼时间坠落与有土狼时间成功起跳对比" width="100%">
     </td>
     <td width="50%" valign="top">
       <b>⑥ 交互实验室：自己按键对比</b><br>
-      <sub>J / K / L 出招、H 让巨兽反击；十个通道开关、五个参数滑条、实时合成音效</sub><br><br>
+      <sub>J / K / L 出招、H 巨兽反击、实时调参</sub><br><br>
       <a href="demo/hit-feel-lab.html"><img src="images/lab-screenshot.png" alt="打击感实验室界面：上下两个画面对比无反馈与你的配置，右侧是通道开关和参数" width="100%"></a>
     </td>
   </tr>
