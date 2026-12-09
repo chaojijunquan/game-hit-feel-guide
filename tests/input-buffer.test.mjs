@@ -57,6 +57,43 @@ test('a 100ms window expires on the sim clock, not because wall time moved', () 
   });
 });
 
+test('an earlier press beats a later higher-priority press', () => {
+  const buffer = new InputBuffer({
+    windowMs: 150,
+    priority: ['attack', 'dodge', 'jump'],
+  });
+  buffer.press('jump', 1);
+  buffer.press('attack', 5);
+  assert.equal(buffer.consume(10, ['jump', 'attack']), 'jump');
+});
+
+test('tick unit converts the 120ms default to 6-9 ticks at 60Hz', () => {
+  const buffer = new InputBuffer({ unit: 'tick' });
+  assert.ok(buffer.window >= 6 && buffer.window <= 9);
+  buffer.press('attack', 0);
+  assert.equal(buffer.consume(buffer.window, ['attack']), 'attack');
+  const late = new InputBuffer({ unit: 'tick' });
+  late.press('attack', 0);
+  assert.equal(late.consume(10, ['attack']), null);
+});
+
+test('director simNow follows scaled delta and is the default buffer clock', () => {
+  let onUpdate;
+  const scene = {
+    time: { timeScale: 1 },
+    events: {
+      on(name, fn) { if (name === 'update') onUpdate = fn; },
+      once() {},
+    },
+  };
+  const director = new FeedbackDirector(scene, { bufferWindowMs: 120 });
+  director.press('attack');
+  scene.time.timeScale = 0.05;
+  onUpdate(1_000_000, 150);
+  assert.equal(director.simNow, 7.5);
+  assert.equal(director.consume(['attack']), 'attack');
+});
+
 test('same tick keeps the action with the earlier fixed priority', () => {
   const buffer = new InputBuffer({
     windowMs: 150,

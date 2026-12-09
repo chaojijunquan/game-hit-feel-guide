@@ -1,22 +1,34 @@
-// The Phaser examples are ESM, and this repo has no package.json "type": "module".
-// Node's test command cannot take extra flags, so force those files to load as modules.
+// Minimum Node.js 22.15: module.registerHooks does not exist before that.
+// This repo has no package.json "type": "module". The test command cannot take extra flags,
+// so only the Phaser example files below are loaded as ESM.
+// Match normalized absolute path prefixes. Do not match a path substring.
 import { registerHooks } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const roots = [
+  path.resolve(repoRoot, 'skills', 'game-hit-feel-add', 'examples', 'phaser'),
+  path.resolve(repoRoot, 'code', 'phaser'),
+];
+
+function isExampleScript(filePath) {
+  const norm = path.resolve(filePath);
+  if (path.extname(norm) !== '.js') return false;
+  return roots.some((dir) => norm.startsWith(dir + path.sep));
+}
 
 registerHooks({
   load(url, context, nextLoad) {
-    let path;
+    let filePath;
     try {
-      path = fileURLToPath(url);
+      filePath = fileURLToPath(url);
     } catch {
       return nextLoad(url, context);
     }
-    const norm = path.replaceAll('\\', '/');
-    if (norm.includes('/examples/phaser/') && norm.endsWith('.js')) {
-      return { format: 'module', shortCircuit: true, source: readFileSync(path) };
-    }
-    return nextLoad(url, context);
+    if (!isExampleScript(filePath)) return nextLoad(url, context);
+    return { format: 'module', shortCircuit: true, source: readFileSync(filePath) };
   },
 });
 

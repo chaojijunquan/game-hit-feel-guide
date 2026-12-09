@@ -80,25 +80,23 @@ test('caller-supplied fill mode is used when Phaser.TintModes is missing', (t) =
   }
 });
 
-test('missing fill-mode constant falls back to setTintFill', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
+test('Phaser 4 without a fill constant returns false, warns once, and skips the empty setTintFill', () => {
   const previous = globalThis.Phaser;
   delete globalThis.Phaser;
-  const state = { color: null };
-  const target = {
-    state,
-    setTint() { throw new Error('setTint without a fill mode'); },
-    setTintMode() { throw new Error('setTintMode without a fill mode'); },
-    setTintFill(color) { state.color = color; },
-    clearTint() { state.color = null; },
-  };
+  const warnings = [];
+  const realWarn = console.warn;
+  console.warn = (...args) => { warnings.push(args); };
+  const target = phaser4Target();
   try {
     const director = new FeedbackDirector(scene());
-    assert.equal(director.flash(target, 20), true);
-    assert.equal(state.color, 0xffffff);
-    t.mock.timers.tick(20);
-    assert.equal(state.color, null);
+    assert.equal(director.flash(target, 40), false);
+    assert.equal(director.flash(target, 40), false);
+    assert.equal(target.state.fillCalls, 0);
+    assert.equal(target.state.color, null);
+    assert.equal(target.state.mode, null);
+    assert.equal(warnings.length, 1);
   } finally {
+    console.warn = realWarn;
     if (previous === undefined) delete globalThis.Phaser;
     else globalThis.Phaser = previous;
   }

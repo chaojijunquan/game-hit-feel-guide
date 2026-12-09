@@ -5,12 +5,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CODE = ROOT / "code"
 SKILL = ROOT / "skills" / "game-hit-feel-add" / "examples"
+REQUIRED = ("godot", "phaser", "unity")
 
 
 def files(root: Path) -> dict:
-    if not root.is_dir():
-        return {}
     found = {}
+    if not root.is_dir():
+        return found
     for path in root.rglob("*"):
         if path.is_file():
             found[path.relative_to(root).as_posix()] = path
@@ -18,12 +19,32 @@ def files(root: Path) -> dict:
 
 
 def main() -> int:
-    code_engines = {p.name for p in CODE.iterdir() if p.is_dir()} if CODE.is_dir() else set()
-    skill_engines = {p.name for p in SKILL.iterdir() if p.is_dir()} if SKILL.is_dir() else set()
     problems = []
-    for eng in sorted(code_engines | skill_engines):
-        left = files(CODE / eng)
-        right = files(SKILL / eng)
+    if not CODE.is_dir() or not SKILL.is_dir():
+        problems.append("no engine directories found")
+    for eng in REQUIRED:
+        left_dir = CODE / eng
+        right_dir = SKILL / eng
+        if not left_dir.is_dir() and not right_dir.is_dir():
+            problems.append("missing engine on both sides: %s" % eng)
+            continue
+        if not left_dir.is_dir():
+            problems.append("missing code/%s" % eng)
+            continue
+        if not right_dir.is_dir():
+            problems.append("missing skills examples/%s" % eng)
+            continue
+        left = files(left_dir)
+        right = files(right_dir)
+        if not left and not right:
+            problems.append("empty engine on both sides: %s" % eng)
+            continue
+        if not left:
+            problems.append("empty code/%s" % eng)
+            continue
+        if not right:
+            problems.append("empty skills examples/%s" % eng)
+            continue
         for name in sorted(set(left) | set(right)):
             if name not in left:
                 problems.append("missing in code/%s: %s" % (eng, name))
@@ -34,7 +55,7 @@ def main() -> int:
     if problems:
         print("\n".join(problems))
         return 1
-    print("mirror ok (%d engines)" % len(code_engines | skill_engines))
+    print("mirror ok (%d engines)" % len(REQUIRED))
     return 0
 
 

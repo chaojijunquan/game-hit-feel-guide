@@ -1,8 +1,12 @@
 // Phaser 3.60+ / 4.x 反馈导演（核对日期 2026-12-09）：战斗层只调用 director.hit('heavy', { target, x, y, dirX })
-// 闪白：有 setTintMode 时 setTint(0xffffff) + setTintMode(FILL)；取不到 FILL 常量就退回 setTintFill。Phaser 4 的 setTintFill 是空方法。
+// 闪白：有 setTintMode 时 setTint(0xffffff) + setTintMode(FILL)。拿不到 FILL 就警告一次并返回 false，不调用 setTintFill。
+// 没有 setTintMode 才用 setTintFill（3.60+）。Phaser 4 的 setTintFill 是空方法。
+// simNow 在 update 里按 delta * time.timeScale 累加。不要把 update(time) 或 Date.now() 当模拟时钟。
 // 依赖同目录 feel.js（HitStop / TraumaShake）与 input-buffer.js。Node 下用假对象测过；未在真实 Phaser 画面里跑过。
 import { HitStop, TraumaShake } from './feel.js';
 import { InputBuffer } from './input-buffer.js';
+
+let warnedMissingFill = false;
 
 function resolveFillMode(explicit) {
   if (explicit !== undefined && explicit !== null) return explicit;
@@ -10,15 +14,24 @@ function resolveFillMode(explicit) {
   return fill === undefined ? undefined : fill;
 }
 
-// 有 setTintMode 走填充色模式；没有，或调用方和 Phaser.TintModes 都没给 FILL 常量，则 setTintFill（3.60+）。
+function warnMissingFillOnce() {
+  if (warnedMissingFill) return;
+  warnedMissingFill = true;
+  console.warn('Hit flash skipped: TintModes.FILL is missing, so setTintFill was not called.');
+}
+
+// 有 setTintMode 却没有 FILL 常量：闪白没生效，返回 false。没有 setTintMode 才走 setTintFill。
 function applyFillTint(target, explicit) {
-  if (typeof target.setTintMode === 'function' && typeof target.setTint === 'function') {
+  if (typeof target.setTintMode === 'function') {
     const mode = resolveFillMode(explicit);
-    if (mode !== undefined) {
-      target.setTint(0xffffff);
-      target.setTintMode(mode);
-      return true;
+    if (mode === undefined) {
+      warnMissingFillOnce();
+      return false;
     }
+    if (typeof target.setTint !== 'function') return false;
+    target.setTint(0xffffff);
+    target.setTintMode(mode);
+    return true;
   }
   if (typeof target.setTintFill === 'function') {
     target.setTintFill(0xffffff);
@@ -47,9 +60,12 @@ export class FeedbackDirector {
     this.sounds = opts.sounds ?? {};        // { heavy: ['hit_low', 'hit_crack'] } —— 多个 key 同时播 = 分层
     this.sparkTexture = opts.sparkTexture;  // 可选粒子贴图
     this.reduceFlash = !!opts.reduceFlash;
-    this.tintFillMode = opts.tintFillMode;  // Phaser 4 的 TintModes.FILL；不传则读全局 Phaser.TintModes.FILL
+    this.tintFillMode = opts.tintFillMode;  // Phaser 4 必须传入 TintModes.FILL；不传则尝试全局 Phaser.TintModes.FILL
+    this.simNow = 0;                        // 缩放后的模拟时钟（毫秒）。顿帧降低 timeScale 时它跟着变慢
     this.inputBuffer = new InputBuffer({
       windowMs: opts.bufferWindowMs ?? 120,
+      unit: opts.bufferUnit ?? 'ms',
+      windowTicks: opts.bufferWindowTicks,
       priority: opts.bufferPriority,
     });
     this._flashTimes = [];
@@ -57,16 +73,24 @@ export class FeedbackDirector {
     const clearBuffer = () => this.inputBuffer.clear(); // 切场景。死亡 / 暂停 / 过场由战斗层再 clear()
     scene.events?.once?.('shutdown', clearBuffer);
     scene.events?.once?.('destroy', clearBuffer);
+    // 忽略 update 的 time（墙钟）。delta 再乘当前 timeScale，才是顿帧规则下的模拟时钟。
+    scene.events?.on?.('update', (_time, delta = 0) => {
+      this.simNow += delta * (scene.time?.timeScale ?? 1);
+    });
     // 震屏用真实时间衰减：game.loop.delta 不受 scene.time.timeScale 影响
     scene.events?.on?.('postupdate', () => this.shake.update((scene.game?.loop?.delta ?? 16.7) / 1000));
   }
 
-  // simNow：玩家模拟时钟（游戏时间毫秒或 tick），不要传墙钟
-  press(action, simNow) {
+  // 不传 simNow 就用 this.simNow。不要传入 update(time) 或 Date.now()。
+  press(action, simNow = this.simNow) {
     this.inputBuffer.press(action, simNow);
   }
 
+  // consume(legal) 用 simNow；consume(simNow, legal) 用调用方给的模拟时钟。
   consume(simNow, legal) {
+    if (Array.isArray(simNow) || simNow == null) {
+      return this.inputBuffer.consume(this.simNow, Array.isArray(simNow) ? simNow : (legal ?? null));
+    }
     return this.inputBuffer.consume(simNow, legal);
   }
 
@@ -94,7 +118,7 @@ export class FeedbackDirector {
   }
 
   // 闪白：真实时间计时 + 每个目标单独的重入 id；任意 1 秒最多 3 次（减闪模式 2 次、最长 1 帧）
-  // 填充色走 applyFillTint：Phaser 4 用 setTint + setTintMode，3.60+ 用 setTintFill。清除仍是 clearTint。
+  // 填充色走 applyFillTint：Phaser 4 用 setTint + setTintMode；拿不到 FILL 则失败。3.60+ 且没有 setTintMode 才用 setTintFill。清除仍是 clearTint。
   flash(target, ms) {
     if (!target || ms <= 0) return false;
     const now = Date.now();

@@ -1,13 +1,14 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// Unity 打击感反馈导演最小参考实现：
 /// - 分级 HitStop（WaitForSecondsRealtime 真实时间计时 + 重叠守卫 + 全局 1s 累计上限）
 /// - Trauma² 平滑 Perlin 震屏（使用 Time.unscaledDeltaTime，只动相机局部偏移与微旋，不动碰撞体）
 /// - 内置可访问性开关（reduceShake / enableHitStop）
-/// - 输入缓冲 Press / Consume / Clear：过期用玩家模拟时钟或 tick，不用墙钟。未在真实 Unity 里跑过。
+/// - 输入缓冲 Press / Consume / Clear。SimNow 累加 Time.deltaTime。切场景听 sceneUnloaded。未在真实 Unity 里跑过。
 /// </summary>
 public class HitFeelDirector : MonoBehaviour
 {
@@ -33,15 +34,39 @@ public class HitFeelDirector : MonoBehaviour
     private readonly Queue<(float time, float dur)> _freezeLog = new();
 
     public InputBuffer inputBuffer = new InputBuffer();
+    public int SimNow { get; private set; }
+    private float _simAccum;
+
+    public void Press(string action)
+    {
+        inputBuffer.Press(action, SimNow);
+    }
 
     public void Press(string action, int simNow)
     {
         inputBuffer.Press(action, simNow);
     }
 
-    public string Consume(int simNow, IList<string> legal = null)
+    public string Consume(IList<string> legal = null)
+    {
+        return inputBuffer.Consume(SimNow, legal);
+    }
+
+    public string Consume(int simNow, IList<string> legal)
     {
         return inputBuffer.Consume(simNow, legal);
+    }
+
+    private void OnEnable()
+    {
+        SceneManager.sceneUnloaded += HandleSceneUnloaded;
+    }
+
+    private void Update()
+    {
+        // Time.deltaTime 已乘 timeScale。不要用 unscaledTime / realtimeSinceStartup（墙钟）。
+        _simAccum += Time.deltaTime * 1000f;
+        SimNow = Mathf.FloorToInt(_simAccum);
     }
 
     private void Awake()
@@ -132,11 +157,18 @@ public class HitFeelDirector : MonoBehaviour
         }
     }
 
+    private void HandleSceneUnloaded(Scene scene)
+    {
+        // DontDestroyOnLoad 时 OnDisable 不会因切场景触发。
+        inputBuffer?.Clear();
+    }
+
     private void OnDisable()
     {
+        SceneManager.sceneUnloaded -= HandleSceneUnloaded;
         _stopId++;
         Time.timeScale = 1f;
-        // 切场景 / 禁用。死亡、暂停、过场由战斗层再调 inputBuffer.Clear()
+        // 物体被禁用或随场景销毁。死亡、暂停、过场由战斗层再调 Clear()。
         inputBuffer?.Clear();
     }
 }

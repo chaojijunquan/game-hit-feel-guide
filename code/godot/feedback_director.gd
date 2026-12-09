@@ -4,7 +4,9 @@ extends Node
 ## 其余通道（闪白 / 顿帧 / 击退 / 震屏 / 粒子 / 音效 / UI 信号）都在这里按档位分配，上限和开关也集中在这里。
 ## 依赖：Autoload "HitStop"（hit_stop.gd）；相机挂 shake_camera.gd 并加入 "shake_camera" 组；
 ##       敌人挂 hit_flash.gd（可选）并实现 apply_knockback(impulse: Vector2)（可选）。
-## 输入缓冲见 input_buffer.gd：press / consume，过期用玩家模拟时钟，不用墙钟。未在真实 Godot 里跑过。
+## 输入缓冲见 input_buffer.gd。sim_now 由 _process 累加已被 time_scale 缩放的 delta。
+## 不要用 Time.get_ticks_msec()（墙钟）。切场景清缓冲靠当前场景的 tree_exiting，不靠 Autoload 的 _exit_tree。
+## 未在真实 Godot 里跑过。
 
 enum Tier { SMALL, MEDIUM, HEAVY, FINISHER }
 
@@ -26,14 +28,48 @@ signal hit_feedback(tier: int, info: Dictionary)   # UI 飘字、手柄震动等
 const _InputBuffer := preload("input_buffer.gd")
 var input_buffer = _InputBuffer.new()
 
-func press(action: String, sim_now: int) -> void:
-	input_buffer.press(action, sim_now)
+var sim_now := 0
+var _sim_accum := 0.0
+var _watched_scene: Node = null
 
-func consume(sim_now: int, legal = null) -> String:
-	return input_buffer.consume(sim_now, legal)
+func _ready() -> void:
+	var tree := get_tree()
+	if tree != null and not tree.tree_changed.is_connected(_bind_scene_clear):
+		tree.tree_changed.connect(_bind_scene_clear)
+	_bind_scene_clear()
+
+func _process(delta: float) -> void:
+	# delta 已乘 Engine.time_scale。顿帧期间模拟时钟变慢。
+	_sim_accum += delta * 1000.0
+	sim_now = int(_sim_accum)
+
+func press(action: String, now = null) -> void:
+	input_buffer.press(action, sim_now if now == null else int(now))
+
+func consume(now = null, legal = null) -> String:
+	if now is Array:
+		legal = now
+		now = null
+	return input_buffer.consume(sim_now if now == null else int(now), legal)
+
+func _bind_scene_clear() -> void:
+	var tree := get_tree()
+	if tree == null:
+		return
+	var scene := tree.current_scene
+	if scene == null or scene == _watched_scene:
+		return
+	if _watched_scene != null and is_instance_valid(_watched_scene) and _watched_scene.tree_exiting.is_connected(_clear_buffer):
+		_watched_scene.tree_exiting.disconnect(_clear_buffer)
+	_watched_scene = scene
+	if not scene.tree_exiting.is_connected(_clear_buffer):
+		scene.tree_exiting.connect(_clear_buffer)
+
+func _clear_buffer() -> void:
+	input_buffer.clear()
 
 func _exit_tree() -> void:
-	# 切场景 / 离开树。死亡、暂停、过场由战斗层再调 input_buffer.clear()
+	# Autoload 切场景不会离开树。这里只在导演被移出树时清缓冲。
 	input_buffer.clear()
 
 func hit(tier: int, info: Dictionary) -> void:
