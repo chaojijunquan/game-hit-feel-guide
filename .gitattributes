@@ -1,3 +1,6 @@
 # GitHub language stats: count the demo / tooling HTML, don't double-count the copies bundled inside the skill
 *.html linguist-detectable=true
 skills/game-hit-feel-add/examples/** linguist-vendored
+# Test scripts stay LF even with core.autocrlf=true
+tests/*.py text eol=lf
+tests/*.mjs text eol=lf

@@ -9,8 +9,12 @@ export class HitStop {
     this._timer = null;
     this._budgetLog = [];
 
-    // 场景销毁/切换时自动复位 timeScale，防止切屏后全局慢放残留
-    this._onShutdown = () => this.reset();
+    // 场景销毁/切换时自动复位 timeScale，防止切屏后全局慢放残留；两个监听一起摘掉，重启时不叠加
+    this._onShutdown = () => {
+      this.reset();
+      scene.events?.off?.('shutdown', this._onShutdown);
+      scene.events?.off?.('destroy', this._onShutdown);
+    };
     scene.events?.once?.('shutdown', this._onShutdown);
     scene.events?.once?.('destroy', this._onShutdown);
   }

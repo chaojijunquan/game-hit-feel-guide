@@ -1,10 +1,11 @@
-"""Byte-compare code/<engine>/ with skills/game-hit-feel-add/examples/<engine>/."""
+"""Byte-compare every engine directory under code/ with skills/game-hit-feel-add/examples/.
+
+Both sides must hold the same set of engine directories, and each pair must match file by file.
+godot / phaser / unity must exist and be non-empty. Optional argument: repo root (tests use fixtures).
+"""
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-CODE = ROOT / "code"
-SKILL = ROOT / "skills" / "game-hit-feel-add" / "examples"
 REQUIRED = ("godot", "phaser", "unity")
 
 
@@ -18,26 +19,35 @@ def files(root: Path) -> dict:
     return found
 
 
-def main() -> int:
+def engines(root: Path) -> set:
+    if not root.is_dir():
+        return set()
+    return {p.name for p in root.iterdir() if p.is_dir()}
+
+
+def check(root: Path) -> list:
+    code = root / "code"
+    skill = root / "skills" / "game-hit-feel-add" / "examples"
     problems = []
-    if not CODE.is_dir() or not SKILL.is_dir():
+    if not code.is_dir() or not skill.is_dir():
         problems.append("no engine directories found")
+    left_set = engines(code)
+    right_set = engines(skill)
+    for eng in sorted(left_set - right_set):
+        problems.append("missing skills examples/%s" % eng)
+    for eng in sorted(right_set - left_set):
+        problems.append("missing code/%s" % eng)
     for eng in REQUIRED:
-        left_dir = CODE / eng
-        right_dir = SKILL / eng
-        if not left_dir.is_dir() and not right_dir.is_dir():
+        if eng not in left_set and eng not in right_set:
             problems.append("missing engine on both sides: %s" % eng)
+    for eng in sorted((left_set & right_set) | set(REQUIRED)):
+        if eng not in left_set or eng not in right_set:
             continue
-        if not left_dir.is_dir():
-            problems.append("missing code/%s" % eng)
-            continue
-        if not right_dir.is_dir():
-            problems.append("missing skills examples/%s" % eng)
-            continue
-        left = files(left_dir)
-        right = files(right_dir)
+        left = files(code / eng)
+        right = files(skill / eng)
         if not left and not right:
-            problems.append("empty engine on both sides: %s" % eng)
+            if eng in REQUIRED:
+                problems.append("empty engine on both sides: %s" % eng)
             continue
         if not left:
             problems.append("empty code/%s" % eng)
@@ -52,12 +62,19 @@ def main() -> int:
                 problems.append("missing in skills examples/%s: %s" % (eng, name))
             elif left[name].read_bytes() != right[name].read_bytes():
                 problems.append("differ: %s/%s" % (eng, name))
+    return problems
+
+
+def main(argv: list) -> int:
+    root = Path(argv[1]).resolve() if len(argv) > 1 else Path(__file__).resolve().parents[1]
+    problems = check(root)
     if problems:
         print("\n".join(problems))
         return 1
-    print("mirror ok (%d engines)" % len(REQUIRED))
+    count = len(engines(root / "code"))
+    print("mirror ok (%d engines)" % count)
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv))

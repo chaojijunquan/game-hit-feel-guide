@@ -1,7 +1,7 @@
 // 输入缓冲：press / consume / clear。
-// 过期按玩家模拟时钟判，不用墙钟。毫秒窗口默认 120（100–150 的中间）。
-// 若 now 是整数 tick：传 unit:'tick' 或 windowTicks。60Hz 下 100–150ms 约 6–9 tick；
-// unit:'tick' 会把默认 120ms 换成约 7 tick。不要把 120 直接当成 tick，那是约 2 秒。
+// 过期按玩家模拟时钟判，不用墙钟。window 与 now 同单位：now 是毫秒就填毫秒（默认 120，100–150 的中间），
+// now 是整数 tick 就填 tick（60Hz 下 6–9，msToTicks(120) = 7）。不要把 120 当成 tick，那是约 2 秒。
+// 本类不知道单位，单位跟着时钟走：经 FeedbackDirector 用时，由导演按它的时钟一起设好 window，不要另改。
 // 全局 time_scale 顿帧时 now 是被放慢的游戏时间；只冻参战对象时 now 是玩家本地时钟。
 // 出招即消费。死亡、暂停、过场，以及切场景入口，调用 clear()。
 // 先按按键时间（先到先出）；同一时间戳再按 priority（下标越小越优先）。legal 省略表示全部合法。
@@ -12,12 +12,10 @@ export function msToTicks(ms, hz = 60) {
 }
 
 export class InputBuffer {
-  constructor({ windowMs = 120, unit = 'ms', windowTicks = null, priority = ['attack', 'dodge', 'jump'] } = {}) {
+  constructor({ window = 120, priority = ['attack', 'dodge', 'jump'] } = {}) {
+    this.window = window;
     this.priority = priority;
     this._queue = [];
-    if (windowTicks != null) this.window = windowTicks;
-    else if (unit === 'tick') this.window = msToTicks(windowMs);
-    else this.window = windowMs;
   }
 
   press(action, now) {

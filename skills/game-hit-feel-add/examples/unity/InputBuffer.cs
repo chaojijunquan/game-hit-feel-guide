@@ -1,9 +1,9 @@
 using System.Collections.Generic;
 
 /// <summary>
-/// Press / Consume / Clear。过期按玩家模拟时钟判，不用墙钟。毫秒窗口默认 120。
-/// UseTicks() 把毫秒换成 tick：60Hz 下 100–150ms 约 6–9 tick，默认 120ms 约 7 tick。
-/// 不要把 120 直接当成 tick，那是约 2 秒。
+/// Press / Consume / Clear。过期按玩家模拟时钟判，不用墙钟。Window 与 now 同单位：
+/// now 是毫秒就填毫秒（默认 120），now 是 tick 就填 tick（60Hz 下 100–150ms 约 6–9 tick，默认 7）。
+/// 不要把 120 直接当成 tick，那是约 2 秒。经 HitFeelDirector 用时由导演的 UseTickClock 一起设，不要单独改 Window。
 /// 先按按键时间（先到先出）；同一时间戳再按 Priority。legal 为 null 表示全部合法。
 /// 未在真实 Unity 里跑过。逻辑与 Phaser input-buffer.js 相同。
 /// </summary>
@@ -19,11 +19,6 @@ public class InputBuffer
     }
 
     private readonly List<Stamp> _queue = new List<Stamp>();
-
-    public void UseTicks(int windowMs = 120)
-    {
-        Window = System.Math.Max(1, (int)System.Math.Round(windowMs * 60.0 / 1000.0));
-    }
 
     public void Press(string action, int now)
     {

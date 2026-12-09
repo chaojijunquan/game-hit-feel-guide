@@ -2,9 +2,11 @@
 // 闪白：有 setTintMode 时 setTint(0xffffff) + setTintMode(FILL)。拿不到 FILL 就警告一次并返回 false，不调用 setTintFill。
 // 没有 setTintMode 才用 setTintFill（3.60+）。Phaser 4 的 setTintFill 是空方法。
 // simNow 在 update 里按 delta * time.timeScale 累加。不要把 update(time) 或 Date.now() 当模拟时钟。
+// 缓冲的时钟与窗口单位绑在一个配置上：默认 simNow（毫秒）+ bufferWindowMs；传 bufferTickClock 才换成 tick + bufferWindowTicks。
+// 在 create() 里建导演。场景 shutdown / destroy 时它清缓冲并摘掉自己挂的监听，重启后新建的导演不会叠加监听。
 // 依赖同目录 feel.js（HitStop / TraumaShake）与 input-buffer.js。Node 下用假对象测过；未在真实 Phaser 画面里跑过。
 import { HitStop, TraumaShake } from './feel.js';
-import { InputBuffer } from './input-buffer.js';
+import { InputBuffer, msToTicks } from './input-buffer.js';
 
 let warnedMissingFill = false;
 
@@ -51,7 +53,7 @@ export const TIERS = {
 export class FeedbackDirector {
   /**
    * @param {Phaser.Scene} scene
-   * @param {{ camera?: any, sounds?: Record<string, string[]>, sparkTexture?: string, reduceFlash?: boolean, shakeStrength?: number, tintFillMode?: *, bufferWindowMs?: number, bufferPriority?: string[] }} opts
+   * @param {{ camera?: any, sounds?: Record<string, string[]>, sparkTexture?: string, reduceFlash?: boolean, shakeStrength?: number, tintFillMode?: *, bufferWindowMs?: number, bufferTickClock?: () => number, bufferWindowTicks?: number, bufferPriority?: string[] }} opts
    */
   constructor(scene, opts = {}) {
     this.scene = scene;
@@ -60,38 +62,70 @@ export class FeedbackDirector {
     this.sounds = opts.sounds ?? {};        // { heavy: ['hit_low', 'hit_crack'] } —— 多个 key 同时播 = 分层
     this.sparkTexture = opts.sparkTexture;  // 可选粒子贴图
     this.reduceFlash = !!opts.reduceFlash;
-    this.tintFillMode = opts.tintFillMode;  // Phaser 4 必须传入 TintModes.FILL；不传则尝试全局 Phaser.TintModes.FILL
+    this.tintFillMode = opts.tintFillMode;  // Phaser 4 传 Phaser.TintModes?.FILL；不传则尝试全局 Phaser.TintModes?.FILL
     this.simNow = 0;                        // 缩放后的模拟时钟（毫秒）。顿帧降低 timeScale 时它跟着变慢
+    // 缓冲的时钟和窗口单位只在这里一起定，不能各设各的：
+    //   默认：时钟 = simNow（毫秒），窗口 = bufferWindowMs（默认 120，建议 100–150）
+    //   传 bufferTickClock（返回整数 tick 的函数）：时钟 = 它，窗口 = bufferWindowTicks（默认 7，60Hz 下 6–9）
+    //   tick 时钟要只随玩家模拟前进（例如按缩放后时间推进的固定步计数），不能用 game.loop.frame 这类渲染帧计数。
+    //   tick 时钟返回的不是有限数（来源对象没了）时：清队，退回 simNow + bufferWindowMs，两者仍配套。
+    this._windowMs = opts.bufferWindowMs ?? 120;
+    this._tickClock = typeof opts.bufferTickClock === 'function' ? opts.bufferTickClock : null;
     this.inputBuffer = new InputBuffer({
-      windowMs: opts.bufferWindowMs ?? 120,
-      unit: opts.bufferUnit ?? 'ms',
-      windowTicks: opts.bufferWindowTicks,
+      window: this._tickClock ? (opts.bufferWindowTicks ?? msToTicks(120)) : this._windowMs,
       priority: opts.bufferPriority,
     });
     this._flashTimes = [];
     this._flashId = new WeakMap();
-    const clearBuffer = () => this.inputBuffer.clear(); // 切场景。死亡 / 暂停 / 过场由战斗层再 clear()
-    scene.events?.once?.('shutdown', clearBuffer);
-    scene.events?.once?.('destroy', clearBuffer);
     // 忽略 update 的 time（墙钟）。delta 再乘当前 timeScale，才是顿帧规则下的模拟时钟。
-    scene.events?.on?.('update', (_time, delta = 0) => {
+    this._onUpdate = (_time, delta = 0) => {
       this.simNow += delta * (scene.time?.timeScale ?? 1);
-    });
+    };
     // 震屏用真实时间衰减：game.loop.delta 不受 scene.time.timeScale 影响
-    scene.events?.on?.('postupdate', () => this.shake.update((scene.game?.loop?.delta ?? 16.7) / 1000));
+    this._onPostUpdate = () => this.shake.update((scene.game?.loop?.delta ?? 16.7) / 1000);
+    this._onSceneEnd = () => this._detach();
+    scene.events?.on?.('update', this._onUpdate);
+    scene.events?.on?.('postupdate', this._onPostUpdate);
+    scene.events?.once?.('shutdown', this._onSceneEnd);
+    scene.events?.once?.('destroy', this._onSceneEnd);
   }
 
-  // 不传 simNow 就用 this.simNow。不要传入 update(time) 或 Date.now()。
-  press(action, simNow = this.simNow) {
-    this.inputBuffer.press(action, simNow);
+  // 场景 shutdown（含 restart）/ destroy：清缓冲，摘掉本导演挂的全部监听。死亡 / 暂停 / 过场由战斗层再 clear()。
+  _detach() {
+    this.inputBuffer.clear();
+    const events = this.scene.events;
+    events?.off?.('update', this._onUpdate);
+    events?.off?.('postupdate', this._onPostUpdate);
+    events?.off?.('shutdown', this._onSceneEnd);
+    events?.off?.('destroy', this._onSceneEnd);
   }
 
-  // consume(legal) 用 simNow；consume(simNow, legal) 用调用方给的模拟时钟。
-  consume(simNow, legal) {
-    if (Array.isArray(simNow) || simNow == null) {
-      return this.inputBuffer.consume(this.simNow, Array.isArray(simNow) ? simNow : (legal ?? null));
-    }
-    return this.inputBuffer.consume(simNow, legal);
+  // 缓冲用的当前时间戳：默认 simNow（毫秒）；传了 bufferTickClock 就是它返回的 tick。
+  get bufferNow() {
+    if (!this._tickClock) return this.simNow;
+    const tick = this._tickClock();
+    if (Number.isFinite(tick)) return tick;
+    this._dropTickClock();
+    return this.simNow;
+  }
+
+  // tick 时钟失效：tick 时间戳和 tick 窗口一起作废，换回毫秒时钟 + 毫秒窗口。
+  _dropTickClock() {
+    console.warn('Input buffer: tick clock returned a non-number; cleared the buffer and fell back to simNow with the ms window.');
+    this._tickClock = null;
+    this.inputBuffer.clear();
+    this.inputBuffer.window = this._windowMs;
+  }
+
+  // 时间戳一律取 bufferNow，与窗口同单位。调用方不再另传时间。
+  press(action) {
+    if (arguments.length > 1) throw new TypeError('press(action): the timestamp comes from the director clock');
+    this.inputBuffer.press(action, this.bufferNow);
+  }
+
+  consume(legal = null) {
+    if (legal != null && !Array.isArray(legal)) throw new TypeError('consume(legal): pass only the legal action list');
+    return this.inputBuffer.consume(this.bufferNow, legal);
   }
 
   hit(tierName, { target, x = 0, y = 0, dirX = 1, primary = true } = {}) {
