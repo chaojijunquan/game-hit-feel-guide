@@ -4,6 +4,7 @@ extends Node
 ## 其余通道（闪白 / 顿帧 / 击退 / 震屏 / 粒子 / 音效 / UI 信号）都在这里按档位分配，上限和开关也集中在这里。
 ## 依赖：Autoload "HitStop"（hit_stop.gd）；相机挂 shake_camera.gd 并加入 "shake_camera" 组；
 ##       敌人挂 hit_flash.gd（可选）并实现 apply_knockback(impulse: Vector2)（可选）。
+## 输入缓冲见 input_buffer.gd：press / consume，过期用玩家模拟时钟，不用墙钟。未在真实 Godot 里跑过。
 
 enum Tier { SMALL, MEDIUM, HEAVY, FINISHER }
 
@@ -21,6 +22,19 @@ const RECIPE := {
 @export var sfx := {}                   # 可选：Tier -> AudioStream（建议用 AudioStreamRandomizer 叠低频+高频层）
 
 signal hit_feedback(tier: int, info: Dictionary)   # UI 飘字、手柄震动等订阅这个信号
+
+const _InputBuffer := preload("input_buffer.gd")
+var input_buffer = _InputBuffer.new()
+
+func press(action: String, sim_now: int) -> void:
+	input_buffer.press(action, sim_now)
+
+func consume(sim_now: int, legal = null) -> String:
+	return input_buffer.consume(sim_now, legal)
+
+func _exit_tree() -> void:
+	# 切场景 / 离开树。死亡、暂停、过场由战斗层再调 input_buffer.clear()
+	input_buffer.clear()
 
 func hit(tier: int, info: Dictionary) -> void:
 	var r: Dictionary = RECIPE[tier]
