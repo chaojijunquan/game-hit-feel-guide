@@ -3,6 +3,7 @@ name: game-hit-feel-eval
 description: >-
   评测打击感：用 60fps 带声录屏逐帧取证（数顿帧、找闪白、量震屏、测吞键、查声画同步），按 E1–E8 八项五分制打分，
   输出可以直接派活的 P0 / P1 / P2 改进清单。自带 frame_probe.py 取证脚本。改代码交给 game-hit-feel-add。
+  three.js 3D 粒子、拖尾、shader、后处理特效的评测归 game-vfx-eval。
 ---
 
 # 打击感评测

@@ -118,6 +118,8 @@
 
 <p align="center"><sub>14 张示意图都有浅色 / 深色两套，自动跟随 GitHub 主题。完整图文见 <a href="打击感指南.md"><b>打击感指南.md</b></a>：顿帧、震屏、视觉与物理、音频、输入、分档配方、架构、常见错误、评测、参考资料。</sub></p>
 
+姊妹仓：[游戏 3D 特效指南 `game-vfx-guide`](https://github.com/chaojijunquan/game-vfx-guide)——three.js 3D 粒子、拖尾、shader、后处理特效的施工、预算与评测；本仓只管命中反馈（顿帧、震屏等），hit 事件里的特效建议值由本仓 game-hit-feel-add 执行。
+
 ## 三个 Agent Skill
 
 | Skill | 什么时候用 | 带了什么 |

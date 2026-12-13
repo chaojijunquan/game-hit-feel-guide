@@ -3,6 +3,7 @@ name: game-hit-feel-brief
 description: >-
   把「打击感弱 / 做爽一点 / 手感丝滑点 / 越玩越上头 / 难度公平点 / make combat punchier」这类模糊要求，
   翻译成带术语、数值、上限和验收标准的施工任务卡。在动手改代码之前定方案时使用；落地交给 game-hit-feel-add，录屏打分交给 game-hit-feel-eval。
+  three.js 3D 粒子、拖尾、shader、后处理特效的任务卡归 game-vfx-brief。
 ---
 
 # 打击感任务卡

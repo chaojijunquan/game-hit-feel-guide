@@ -4,6 +4,7 @@ description: >-
   给已有战斗加打击感或修「打空气、没重量、吞键、震得晕」：搭一个 FeedbackDirector，按小 / 中 / 重 / 终结四档接入
   闪白、顿帧、击退、trauma 震屏、分层命中音、输入缓冲、伤害数字。自带 Godot 4 / Phaser / Unity 参考实现。
   只要方案不写代码用 game-hit-feel-brief；要录屏打分用 game-hit-feel-eval。
+  three.js 3D 粒子、拖尾、shader、后处理特效归 game-vfx-add。
 ---
 
 # 给战斗加打击感
